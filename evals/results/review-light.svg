@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 246" width="760" height="246" role="img" aria-label="Peer review added findings in every trial" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="760" height="246" fill="#ffffff"/>
+<text x="24.0" y="32.0" fill="#191919" font-size="18" text-anchor="start" font-weight="600">Peer review added findings in every trial</text>
+<text x="24.0" y="53.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Findings reported by the peer review team, before and after teammates checked them.</text>
+<rect x="24" y="64" width="12" height="12" rx="3" fill="#257de0"/>
+<text x="42.0" y="74.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">First draft</text>
+<rect x="141" y="64" width="12" height="12" rx="3" fill="#00b894"/>
+<text x="159.0" y="74.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Added in review</text>
+<line x1="90.0" y1="92.0" x2="90.0" y2="212.0" stroke="#e7e7e7"/>
+<text x="90.0" y="230.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">0</text>
+<line x1="212.0" y1="92.0" x2="212.0" y2="212.0" stroke="#e7e7e7"/>
+<text x="212.0" y="230.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">20</text>
+<line x1="334.0" y1="92.0" x2="334.0" y2="212.0" stroke="#e7e7e7"/>
+<text x="334.0" y="230.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">40</text>
+<line x1="456.0" y1="92.0" x2="456.0" y2="212.0" stroke="#e7e7e7"/>
+<text x="456.0" y="230.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">60</text>
+<line x1="578.0" y1="92.0" x2="578.0" y2="212.0" stroke="#e7e7e7"/>
+<text x="578.0" y="230.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">80</text>
+<line x1="700.0" y1="92.0" x2="700.0" y2="212.0" stroke="#e7e7e7"/>
+<text x="700.0" y="230.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">100</text>
+<text x="80.0" y="115.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Trial 1</text>
+<rect x="90" y="100" width="455.5" height="20" fill="#257de0"/>
+<path d="M547.5 100H647.2q4 0 4 4V116q0 4 -4 4H547.5Z" fill="#00b894"/>
+<text x="661.2" y="115.0" fill="#191919" font-size="13" text-anchor="start" font-weight="600">+17</text>
+<text x="80.0" y="153.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Trial 2</text>
+<rect x="90" y="138" width="425.0" height="20" fill="#257de0"/>
+<path d="M517.0 138H586.2q4 0 4 4V154q0 4 -4 4H517.0Z" fill="#00b894"/>
+<text x="600.2" y="153.0" fill="#191919" font-size="13" text-anchor="start" font-weight="600">+12</text>
+<text x="80.0" y="191.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Trial 3</text>
+<rect x="90" y="176" width="437.2" height="20" fill="#257de0"/>
+<path d="M529.2 176H567.9q4 0 4 4V192q0 4 -4 4H529.2Z" fill="#00b894"/>
+<text x="581.9" y="191.0" fill="#191919" font-size="13" text-anchor="start" font-weight="600">+7</text>
+</svg>

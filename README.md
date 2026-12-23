@@ -86,7 +86,7 @@ You can answer requests in the dashboard. To use the commands below, open a seco
 
 **Workers are not sandboxed by Swarm.** Worktrees keep edits apart. They do not contain a hostile process. An allowed command runs as you and can read your files. Codex and Antigravity workers have their own sandboxed shells, so commands they run there do not come to you for approval.
 
-**A team uses more tokens than one agent.** It pays off when the work splits into parts with separate files. For one tangled change, use one agent. The repository includes [an eval](evals/README.md) that compares a solo reviewer with a team, so you can check on your own setup.
+**A team uses more tokens than one agent.** It pays off when the work splits into parts with separate files. For one tangled change, use one agent. In [our code review tests](evals/RESULTS.md), four agents with separate files found 13% more bugs than one agent, in half the time, for 14% more money. The repository also includes [an eval](evals/README.md) you can run on your own setup.
 
 **Logs are plain text.** Prompts, messages and output stay in the run folder until you delete it. Keep secrets out of briefs.
 
