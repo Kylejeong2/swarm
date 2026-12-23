@@ -138,6 +138,41 @@ def coverage(_, found, c):
     )
 
 
+def larger(planted, distinct, c):
+    left, scale = 290, 3.9
+    body, y = [], 122
+    for label, detail, counts in (
+        ("Planted bugs", "of 120", planted),
+        ("Library bugs", "different ones", distinct),
+    ):
+        body.append(text(MARGIN, y + 24, label, c["ink"], 16, weight=600))
+        body.append(text(MARGIN, y + 44, detail, c["muted"], 13))
+        for k, (name, v, color) in enumerate(
+            zip(
+                ("One agent", "Swarm"),
+                counts,
+                (c["gray"], c["team-review"]),
+                strict=True,
+            )
+        ):
+            top = y + k * 30
+            body.append(text(left - 14, top + 17, name, c["ink"], 14, "end"))
+            body.append(bar(left, top, v * scale, color, 24))
+            body.append(
+                text(left + v * scale + 10, top + 18, v, c["ink"], 17, weight=600)
+            )
+        y += 92
+    return frame(
+        f"On a larger library, Swarm found {distinct[1]} existing bugs to one agent's "
+        f"{distinct[0]}",
+        "Totals from three reviews of 20,500 lines of networkx",
+        "The two were level on planted bugs. Every library bug counted was confirmed.",
+        y + 34,
+        c,
+        body,
+    )
+
+
 def main():
     rows, found = (
         list(csv.DictReader((HERE / name).open()))
@@ -147,6 +182,13 @@ def main():
         for theme, colors in THEMES.items():
             path = HERE / f"{chart.__name__}-{theme}.svg"
             path.write_text(chart(rows, found, colors))
+    with (HERE / "networkx-review.csv").open() as f:
+        reviews = list(csv.DictReader(f))
+    planted = [
+        int(sum(values(reviews, s, "seeded_bugs"))) for s in ("solo", "team-review")
+    ]
+    for theme, colors in THEMES.items():
+        (HERE / f"larger-{theme}.svg").write_text(larger(planted, (2, 12), colors))
 
 
 if __name__ == "__main__":
