@@ -1,6 +1,13 @@
 # How Swarm performs
 
-This page compares one Claude Code instance with Swarm on public benchmarks. Both use the same model and tools. The runs finished on December 23, 2026.
+This page compares one Claude Code instance with Swarm on public benchmarks. Both use the same model and tools. The runs ended on December 23, 2026.
+
+**One Claude Code instance did better.** It had the higher overall score on Code Review Bench, in total and in each of the five projects.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="results/by-project-dark.svg">
+  <img src="results/by-project-light.svg" width="860" alt="Code Review Bench F1 scores. All 50 pull requests: one Claude Code 48.6, Swarm 44.6. One Claude Code scored higher in Cal.com, Discourse, Grafana, Keycloak and Sentry.">
+</picture>
 
 ## Code Review Bench
 
@@ -19,7 +26,7 @@ This page compares one Claude Code instance with Swarm on public benchmarks. Bot
 | Precision | 37.2% | 32.2% |
 | F1 | 48.6% | 44.6% |
 
-**One Claude Code instance scored higher overall.** We chose F1 as the main score before the runs. The gap is 4.0 points, with a 95% range of 1.6 to 6.3.
+**One Claude Code instance scored higher overall.** Its F1 was higher in 28 pull requests, lower in 8 and equal in 14. We chose F1 as the main score before the runs. The gap is 4.0 points, with a 95% range of 1.6 to 6.3.
 
 **Swarm caught slightly more.** It found more known issues in 6 pull requests, fewer in 2 and the same number in 42. The gain is 2.5 points, with a 95% range of -0.7 to 6.1, so it could be chance.
 
@@ -27,7 +34,13 @@ This page compares one Claude Code instance with Swarm on public benchmarks. Bot
 
 Swarm cost 6.4 times as much, $215 against $34.
 
-## How we tested
+## SWE-bench Pro
+
+We stopped this run early because the two setups were tied. One Claude Code instance and Swarm both solved the first five coding tasks. Five tasks are too few to compare them.
+
+The plan was 40 tasks from the HARD-51 set of [SWE-bench Pro](https://github.com/scaleapi/SWE-bench_Pro-os). Two more tasks were under way when we stopped. The single instance solved both, and Swarm's patches were not graded. Agents could edit files but could not run code, so do not compare these results with the public leaderboard.
+
+## How we tested Code Review Bench
 
 - Every agent was Claude Opus 5.6 at medium effort, running through the Claude Code CLI. Agents could read the diff and the repository. They could not run code or use the network.
 - Swarm is commit `01902e8` with four agents. Three review the whole pull request with a different focus and check each other's findings. A lead merges them into one review.

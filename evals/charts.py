@@ -111,11 +111,74 @@ def code_review(rows, c):
     )
 
 
+def by_project(rows, c):
+    names = {
+        "calcom": "Cal.com",
+        "discourse": "Discourse",
+        "grafana": "Grafana",
+        "keycloak": "Keycloak",
+        "sentry": "Sentry",
+    }
+    base, scale, left, wide = 388, 380, 330, 98
+    one, many = score(rows, "claude-code")[2], score(rows, "swarm")[2]
+    body = []
+    for k, (name, v, color) in enumerate(
+        (("One Claude Code", one, c["gray"]), ("Swarm", many, c["team-review"]))
+    ):
+        y = 172 + k * 116
+        body.append(
+            f'<rect x="{MARGIN}" y="{y - 42}" width="5" height="84" rx="2.5" fill="{color}"/>'
+        )
+        body.append(text(MARGIN + 20, y - 24, name, c["ink"], 15, weight=600))
+        body.append(
+            text(
+                MARGIN + 20,
+                y + 26,
+                f"{v * 100:.1f}",
+                c["ink"],
+                50,
+                weight=600,
+                font=SERIF,
+            )
+        )
+        body.append(text(MARGIN + 20, y + 46, "all 50 pull requests", c["muted"], 13))
+    body.append(
+        f'<line x1="{left}" y1="{base}" x2="{WIDTH - MARGIN}" y2="{base}" stroke="{c["soft"]}"/>'
+    )
+    for g, (key, name) in enumerate(names.items()):
+        mine = [r for r in rows if key in r["pull_request"].lower()]
+        for k, (setup, color) in enumerate(
+            (("claude-code", c["gray"]), ("swarm", c["team-review"]))
+        ):
+            v = score(mine, setup)[2] * 100
+            x, h = left + g * wide + 8 + k * 42, v * scale / 75
+            body.append(
+                f'<path d="M{x} {base}v-{h - 4:.1f}q0 -4 4 -4h32q4 0 4 4v{h - 4:.1f}z" fill="{color}"/>'
+            )
+            body.append(
+                text(
+                    x + 20, base - h - 9, f"{v:.0f}", c["ink"], 15, "middle", weight=600
+                )
+            )
+        body.append(
+            text(left + g * wide + 49, base + 22, name, c["ink"], 13.5, "middle")
+        )
+    return frame(
+        "One Claude Code beat Swarm in all five projects",
+        "Code Review Bench overall score (F1, out of 100). Higher is better.",
+        "F1 combines the share of known issues caught with the share of reports that were known issues.",
+        base + 72,
+        c,
+        body,
+    )
+
+
 def main():
     with (HERE / "code-review-bench.csv").open() as f:
         rows = list(csv.DictReader(f))
     for theme, colors in THEMES.items():
         (HERE / f"code-review-{theme}.svg").write_text(code_review(rows, colors))
+        (HERE / f"by-project-{theme}.svg").write_text(by_project(rows, colors))
 
 
 if __name__ == "__main__":
