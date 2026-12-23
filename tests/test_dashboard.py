@@ -77,14 +77,15 @@ class DashboardTest(SwarmTest):
 
         servers = []
 
-        class Server(dashboard.ThreadingHTTPServer):
+        class Server(dashboard.LocalServer):
             def __init__(self, *args):
                 super().__init__(*args)
                 servers.append(self)
 
         out = io.StringIO()
         with (
-            patch.object(dashboard, "ThreadingHTTPServer", Server),
+            patch.object(dashboard, "LocalServer", Server),
+            patch("socket.getfqdn", side_effect=AssertionError("DNS lookup")),
             contextlib.redirect_stdout(out),
         ):
             thread = threading.Thread(

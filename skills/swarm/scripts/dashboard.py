@@ -4,6 +4,7 @@ import secrets
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 
 from team import SCRIPT, messages, validate_request
 
@@ -29,6 +30,12 @@ def snapshot(root):
                 if w["status"] in ("running", "stopping", "pausing"):
                     w["status"] = "orphaned"
     return data
+
+
+class LocalServer(ThreadingHTTPServer):
+    def server_bind(self):
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
 
 def serve(root):
@@ -113,7 +120,7 @@ def serve(root):
             except (ValueError, KeyError, TypeError, SystemExit):
                 self.respond(400, b'"Invalid request"')
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Panel) as http:
+    with LocalServer(("127.0.0.1", 0), Panel) as http:
         address = f"127.0.0.1:{http.server_port}"
         print(f"http://{address}/#{key}", flush=True)
         http.serve_forever()
