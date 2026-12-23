@@ -7,13 +7,6 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-b93a0b"></a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.gif">
-    <img src="docs/demo.gif" width="960" alt="An issue board with a team chat in front. A member asks to run its tests, the user clicks Allow, the tests pass, and the issue moves through review to done.">
-  </picture>
-</p>
-
 Swarm is an agent skill with a small Python runtime. Your current chat becomes the lead. It splits the work into issues, starts workers in separate Git worktrees and keeps you in charge of what gets merged.
 
 Workers are the agent CLIs you already have: Claude Code, Codex or Antigravity. You can also plug in your own. There is no hosted service and no extra account. The runtime uses only the Python standard library. The optional MCP server also needs uv.
@@ -112,7 +105,5 @@ One dispatcher process owns each run. Workers never write shared state. They dro
 ## Contribute
 
 Bug reports with a failing test are the most useful thing you can send. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-The demo was made with [Stageshow](https://github.com/benjitaylor/skills). Its source is in [`demo/`](demo/README.md).
 
 [MIT](LICENSE)
