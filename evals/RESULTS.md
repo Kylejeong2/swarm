@@ -8,38 +8,29 @@ We gave the same code review to one agent and to teams of four, then counted the
 
 These results cover code review on one Python library. They do not tell you how a team does at building features.
 
-## Bugs found
+## Results at a glance
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="results/bugs-dark.svg">
-  <img src="results/bugs-light.svg" width="760" alt="Bar chart of average verified bugs per review. Team with peer review 80, one agent with four passes 77, team with chat 72, one agent with two passes 72, team with split files 68, one agent with one pass 61.">
+  <source media="(prefers-color-scheme: dark)" srcset="results/overview-dark.svg">
+  <img src="results/overview-light.svg" width="860" alt="Average bugs, minutes and cost per review. One agent reading once: 61 bugs, 3.0 minutes, $1.89. Reading twice: 72, 4.2, $3.29. Reading four times: 77, 7.1, $6.98. Team of four with split files: 68, 1.5, $2.16. With chat: 72, 2.5, $3.53. With peer review: 80, 4.9, $7.32.">
 </picture>
 
 | Setup | Bugs in trials 1, 2, 3 | Average bugs | Minutes | Cost |
 |---|---:|---:|---:|---:|
-| Team, peer review | 88, 76, 75 | 79.7 | 4.9 | $7.32 |
-| One agent, 4 passes | 73, 79, 80 | 77.3 | 7.1 | $6.98 |
-| Team, chat | 74, 71, 71 | 72.0 | 2.5 | $3.53 |
-| One agent, 2 passes | 74, 70, 71 | 71.7 | 4.2 | $3.29 |
+| One agent, reads once | 64, 62, 56 | 60.7 | 3.0 | $1.89 |
+| One agent, reads twice | 74, 70, 71 | 71.7 | 4.2 | $3.29 |
+| One agent, reads four times | 73, 79, 80 | 77.3 | 7.1 | $6.98 |
 | Team, split files | 71, 65, 69 | 68.3 | 1.5 | $2.16 |
-| One agent, 1 pass | 64, 62, 56 | 60.7 | 3.0 | $1.89 |
+| Team, split files and chat | 74, 71, 71 | 72.0 | 2.5 | $3.53 |
+| Team, split files and peer review | 88, 76, 75 | 79.7 | 4.9 | $7.32 |
 
-Cost is the price Claude Code reports for each run. A subscription may count usage differently.
+Cost is the price Claude Code reports for each run. A subscription may count usage differently. Treat the times as approximate, because setups in the same trial ran at the same time.
 
-## Speed
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="results/minutes-dark.svg">
-  <img src="results/minutes-light.svg" width="760" alt="Bar chart of average minutes per review. Team with split files 1.5, team with chat 2.5, one agent with one pass 3.0, one agent with two passes 4.2, team with peer review 4.9, one agent with four passes 7.1.">
-</picture>
-
-Treat the times as approximate. Setups in the same trial ran at the same time.
-
-## Cost
+## What the extra money buys
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="results/cost-dark.svg">
-  <img src="results/cost-light.svg" width="760" alt="Scatter plot of verified bugs against cost per review. One agent with one pass is cheapest at $1.89 and 61 bugs. Team with split files is $2.16 and 68 bugs. Team with peer review is $7.32 and 80 bugs.">
+  <img src="results/cost-light.svg" width="860" alt="Bugs found against cost. Moving from one agent to a team with split files finds 8 more bugs for $0.27 more. Adding peer review finds 11 more bugs for $5.17 more.">
 </picture>
 
 Going from one agent to a split team cost about $0.03 for each extra bug. Going from a split team to peer review cost about $0.46 for each extra bug.
@@ -48,7 +39,7 @@ Going from one agent to a split team cost about $0.03 for each extra bug. Going 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="results/review-dark.svg">
-  <img src="results/review-light.svg" width="760" alt="Stacked bar chart of findings from the peer review team. Trial 1 went from 75 to 92, trial 2 from 70 to 82, trial 3 from 72 to 79.">
+  <img src="results/review-light.svg" width="860" alt="Findings before and after peer review. Trial 1 went from 75 to 92, trial 2 from 70 to 82, trial 3 from 72 to 79.">
 </picture>
 
 Each agent sent its finished list to a teammate, who checked it and looked for missed bugs. This step added 17, 12 and 7 findings. The chart counts lines in the findings files, so its totals include a few duplicates that the bug counts leave out.
@@ -61,7 +52,7 @@ Peer review also wasted work. In 7 of 12 reviews, an extra round went to restori
 |---|---|
 | A quick everyday review | A team with split files and no required messages |
 | The most bugs from one setup | A team with peer review |
-| The most bugs at any price | Peer review and one agent with four passes, with the findings merged |
+| The most bugs at any price | Peer review and one agent that reads four times, with the findings merged |
 
 We did not run the merged setup as its own test. Combining the lists from runs we already had gives 90, 82 and 84 bugs, an average of 85.3.
 
@@ -70,7 +61,7 @@ We did not run the merged setup as its own test. Combining the lists from runs w
 - The code was ten modules of [boltons](https://github.com/mahmoud/boltons) 25.0.0, about 9,600 lines, under a different package name.
 - A script planted 24 bugs in each trial's copy, with a different set each time. Every planted bug fails the library's own tests. We removed those tests from the copy, and we dropped any bug that pyflakes could catch.
 - Every agent was Claude Opus 5.6 at medium effort, running through the Claude Code CLI. Agents could read files and write their findings. They could not run code or open files outside their own folders.
-- "Team, peer review" is Swarm at commit `01902e8`, using the issue board. "Team, chat" is the version from December 21, 2026, before the issue board existed. "Team, split files" is `01902e8` with agents told not to message each other.
+- Peer review is Swarm at commit `01902e8`, using the issue board. Chat is the version from December 21, 2026, before the issue board existed. Split files is `01902e8` with agents told not to message each other.
 
 Planted bugs did not separate the setups. Every run found 22 or 23 of the 24. The difference came from bugs that were already in the library. The runs reported 76 distinct ones, and we wrote a check for each. All 76 reproduced on the original code.
 
