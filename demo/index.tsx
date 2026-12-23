@@ -1,242 +1,218 @@
 import type { ReactNode } from 'react'
-import { Bar, Button, Collapse, Stage, Text, Window, type Act, type Layout } from '../../kit'
+import { Avatar, Bar, Button, Check, Collapse, Stage, Text, Window, type Act } from '../../kit'
 import './swarm.css'
 
-type Status = 'review' | 'doing' | 'open' | 'done'
+type Lane = 'doing' | 'review' | 'done'
 type S = {
-  picked: boolean
+  lane: Lane
+  lifted: boolean
   asked: boolean
-  allowed: boolean
+  offered: boolean
+  running: boolean
   passed: boolean
-  ready: boolean
   approved: boolean
+  cleared: boolean
 }
 
-const initial: S = {
-  picked: false,
-  asked: false,
-  allowed: false,
-  passed: false,
-  ready: false,
-  approved: false,
+const initial: S = { lane: 'doing', lifted: false, asked: false, offered: false, running: false, passed: false, approved: false, cleared: false }
+const poster: S = { lane: 'done', lifted: false, asked: true, offered: true, running: true, passed: true, approved: true, cleared: false }
+const REST = { x: 560, y: 556 }
+
+async function carry(a: Act<S>, lane: Lane) {
+  await a.set({ lane, lifted: true })
+  await a.wait(640)
+  await a.set({ lifted: false })
 }
-const poster: S = {
-  picked: true,
-  asked: true,
-  allowed: true,
-  passed: true,
-  ready: true,
-  approved: true,
-}
-const REST = { x: 560, y: 101 }
 
 async function script(a: Act<S>) {
-  await a.wait(1100)
-
-  a.mark('pick')
-  await a.set({ picked: true })
-  await a.wait(1500)
-
+  await a.wait(800)
   a.mark('ask')
   await a.set({ asked: true })
-  await a.wait(1100)
-  await a.move({ at: 'allow', x: 0.62, y: 0.62 })
-  await a.wait(350)
-
+  await a.wait(420)
+  await a.set({ offered: true })
+  await a.wait(640)
+  await a.move({ at: 'allow', x: 0.84, y: 0.8 })
+  await a.wait(280)
   a.mark('allow')
   await a.click()
-  await a.set({ allowed: true })
+  await a.set({ running: true })
+  await a.wait(260)
   const away = a.move(REST)
-  await a.wait(320)
+  await a.wait(1240)
+  a.mark('passed')
   await a.set({ passed: true })
   await away
-  await a.wait(1300)
-
+  await a.wait(420)
   a.mark('review')
-  await a.set({ ready: true })
-  await a.wait(1900)
-
+  await carry(a, 'review')
+  await a.wait(1100)
   a.mark('approve')
   await a.set({ approved: true })
-  await a.wait(2600)
-  a.mark('done')
+  await a.wait(620)
+  await carry(a, 'done')
+  await a.wait(2200)
+  a.mark('reset')
+  await a.set({ cleared: true })
+  await a.wait(260)
+  await a.snap({ ...initial, cleared: true })
+  await a.set({ cleared: false })
+  await a.move({ x: REST.x + 1, y: REST.y })
+  await a.wait(300)
 }
 
-const LABELS: Record<Status, string> = {
-  review: 'In review',
-  doing: 'In progress',
-  open: 'Unassigned',
-  done: 'Done',
-}
-const ORDER: Status[] = ['review', 'doing', 'open', 'done']
+const PEOPLE = { lead: '#3d3a38', parser: '#c2410c', errors: '#4657b8', reviewer: '#0f766e' }
+type Who = keyof typeof PEOPLE
 
-type Issue = { id: number; title: string; status: Status; owner: string }
+const Face = ({ who, size = 28 }: { who: Who; size?: number }) => (
+  <Avatar name={who} size={size} style={{ background: PEOPLE[who], color: '#fff' }} />
+)
 
-function issues(s: S): Issue[] {
-  const parser: Status = s.approved ? 'done' : s.ready ? 'review' : 'doing'
-  return [
-    { id: 3, title: 'Quoted fields keep newlines', status: parser, owner: 'parser' },
-    { id: 4, title: 'Report the malformed row', status: s.picked ? 'doing' : 'open', owner: s.picked ? 'errors' : '' },
-    { id: 5, title: 'Stream files over 1 GB', status: 'open', owner: '' },
-    { id: 2, title: 'Detect the delimiter', status: 'done', owner: 'errors' },
-    { id: 1, title: 'Read a header row', status: 'done', owner: 'parser' },
-  ]
-}
+const COLUMN = 237
+const FIRST = 36
+const PITCH = 120
+const LANES: { id: Lane; label: string }[] = [
+  { id: 'doing', label: 'In progress' },
+  { id: 'review', label: 'In review' },
+  { id: 'done', label: 'Done' },
+]
+const at = (lane: Lane, slot: number) => ({
+  transform: `translate(${LANES.findIndex((l) => l.id === lane) * COLUMN}px, ${FIRST + slot * PITCH}px)`,
+})
 
-const HEAD = 34
-const ITEM = 45
-const GAP = 14
-
-function place(all: Issue[]) {
-  const rows = new Map<number, number>()
-  const heads = new Map<Status, { y: number; count: number }>()
-  let y = 0
-  for (const status of ORDER) {
-    const group = all.filter((i) => i.status === status)
-    heads.set(status, { y, count: group.length })
-    if (!group.length) continue
-    y += HEAD
-    for (const issue of group) {
-      rows.set(issue.id, y)
-      y += ITEM
-    }
-    y += GAP
-  }
-  return { rows, heads }
-}
-
-const HUES: Record<string, number> = { lead: 200, parser: 18, errors: 262, reviewer: 150 }
-
-function Face({ who }: { who: string }) {
-  const hue = HUES[who]
+function Issue({ lane, slot, title, bars, id, faces, lifted, waiting, spin }: {
+  lane: Lane
+  slot: number
+  title?: string
+  bars?: [number, number]
+  id?: number
+  faces?: ReactNode
+  lifted?: boolean
+  waiting?: boolean
+  spin?: boolean
+}) {
   return (
-    <span className="sw-face" style={{ background: `hsl(${hue} 60% 90%)`, color: `hsl(${hue} 55% 28%)` }}>
-      {who.slice(0, 2)}
-    </span>
-  )
-}
-
-function Post({ who, time, show = true, children }: { who: string; time: string; show?: boolean; children: ReactNode }) {
-  return (
-    <Collapse open={show} reveal="drop" from="below">
-      <div className="sw-post">
-        <Face who={who} />
-        <div>
-          <div className="sw-post__by">
-            <Text className="sw-post__who">{who}</Text>
-            <Text className="sw-post__time" tone={2}>{time}</Text>
-          </div>
-          <div className="sw-post__body">{children}</div>
-        </div>
+    <div className="sw-issue" data-lifted={lifted || undefined} data-waiting={waiting || undefined} data-subject={id === 3 || undefined} style={at(lane, slot)}>
+      <div className="sw-issue__title">
+        {title ?? bars?.map((w) => <Bar key={w} w={w} h={6} tone={2} />)}
       </div>
-    </Collapse>
-  )
-}
-
-const Ref = ({ n }: { n: number }) => <span className="sw-ref">#{n}</span>
-const At = ({ n }: { n: string }) => <span className="sw-at">@{n}</span>
-
-function Chat({ s }: { s: S }) {
-  return (
-    <div className="sw-chat">
-      <div className="sw-feed">
-        <Post who="reviewer" time="13:52"><Ref n={1} /> approved. Header names keep their case</Post>
-        <Post who="errors" time="13:55"><At n="parser" /> does #1 trim a BOM? #2 depends on it</Post>
-        <Post who="parser" time="13:56"><At n="errors" /> yes, before the first field</Post>
-        <Post who="reviewer" time="14:01"><Ref n={2} /> approved. Tabs and semicolons both work</Post>
-        <Post who="lead" time="14:02"><At n="parser" /> <Ref n={3} /> is yours: Quoted fields keep newlines</Post>
-        <Post who="errors" time="14:03" show={s.picked}><Ref n={4} /> picked up: Report the malformed row</Post>
-        <Post who="parser" time="14:04" show={s.asked}><At n="lead" /> c7 asks to run: pytest tests/test_csv.py</Post>
-        <Post who="parser" time="14:05" show={s.ready}><At n="reviewer" /> <Ref n={3} /> is ready for review. 12 tests pass</Post>
-        <Post who="reviewer" time="14:06" show={s.approved}><Ref n={3} /> approved. CRLF and escaped quotes hold</Post>
-      </div>
-      <div className="sw-compose">
-        <span className="sw-compose__field"><Bar w={148} h={6} tone={2} /></span>
-        <Button variant="primary" size="large">Post</Button>
+      <div className="sw-issue__foot">
+        <Check on={lane === 'done'} pending={spin} size={16} />
+        {id ? <Text className="sw-issue__id">{`#${id}`}</Text> : null}
+        <span className="sw-issue__faces">{faces ?? <Avatar plain size={22} />}</span>
       </div>
     </div>
   )
 }
 
 function Board({ s }: { s: S }) {
-  const all = issues(s)
-  const { rows, heads } = place(all)
+  const review = s.lane === 'review' ? 1 : 0
+  const done = s.lane === 'done' ? 1 : 0
   return (
-    <div className="sw-board" data-crop>
-      <div className="sw-board__list">
-        {ORDER.map((status) => {
-          const head = heads.get(status)!
-          return (
-            <div key={status} className="sw-head" data-empty={!head.count || undefined} style={{ transform: `translateY(${head.y}px)` }}>
-              <Text className="sw-head__label">{LABELS[status]}</Text>
-              <Text className="sw-quiet">{String(head.count || 1)}</Text>
+    <div className="sw-board" data-cleared={s.cleared || undefined}>
+      {LANES.map((lane, i) => (
+        <Text key={lane.id} className="sw-lane" style={{ left: i * COLUMN }}>{lane.label}</Text>
+      ))}
+      <Issue lane="doing" slot={s.lane === 'doing' ? 1.5 : 0} waiting={s.lane === 'doing'} title="Name the row that failed to parse" id={4} spin faces={<Face who="errors" size={22} />} />
+      <Issue lane="review" slot={review} bars={[150, 96]} />
+      <Issue lane="review" slot={review + 1} bars={[124, 142]} />
+      <Issue lane="review" slot={review + 2} bars={[146, 118]} />
+      <Issue lane="done" slot={done} title="Detect tabs and semicolons" id={2} faces={<Face who="parser" size={22} />} />
+      <Issue lane="done" slot={done + 1} bars={[136, 84]} />
+      <Issue lane="done" slot={done + 2} bars={[158, 110]} />
+      <Issue lane="done" slot={done + 3} bars={[120, 90]} />
+      <Issue
+        lane={s.lane}
+        slot={0}
+        title="Keep line breaks inside quoted fields"
+        id={3}
+        lifted={s.lifted}
+        spin={s.lane !== 'done'}
+        faces={
+          <>
+            <Face who="parser" size={22} />
+            <span className="sw-join" data-on={s.lane !== 'doing' || undefined}><Face who="reviewer" size={22} /></span>
+          </>
+        }
+      />
+    </div>
+  )
+}
+
+function Post({ who, open = true, children }: { who: Who; open?: boolean; children: ReactNode }) {
+  return (
+    <Collapse open={open} reveal="drop" from="below">
+      <div className="sw-post">
+        <Face who={who} />
+        <div className="sw-post__main">
+          <Text className="sw-post__who">{who}</Text>
+          {children}
+        </div>
+      </div>
+    </Collapse>
+  )
+}
+
+const Say = ({ children }: { children: string }) => <Text className="sw-say">{children}</Text>
+
+function Chat({ s }: { s: S }) {
+  return (
+    <div className="sw-chat" data-cleared={s.cleared || undefined}>
+      <div className="sw-feed" data-crop>
+        <Post who="reviewer"><Say>Read the patch. #2 is approved.</Say></Post>
+        <Post who="lead"><Say>parser takes #3, errors takes #4.</Say></Post>
+        <Post who="errors"><Say>Does #2 strip the byte order mark?</Say></Post>
+        <Post who="parser"><Say>Yes, before the first field.</Say></Post>
+        <Post who="parser" open={s.asked}>
+          <Say>#3 is written. Can I run the tests?</Say>
+          <Collapse open={s.offered} reveal="drop" from="below">
+            <div className="sw-run">
+              <code>pytest test_csv.py</code>
+              <span className="sw-run__end">
+                <span className="sw-run__ask" data-off={s.running || undefined}>
+                  <Button>Deny</Button>
+                  <Button variant="primary" data-target="allow">Allow</Button>
+                </span>
+                <span className="sw-run__state" data-on={s.running || undefined}>
+                  <span className="sw-run__count" data-on={s.passed || undefined}>12 passed</span>
+                  <Check on={s.passed} pending={s.running} size={16} />
+                </span>
+              </span>
             </div>
-          )
-        })}
-        {all.map((issue) => (
-          <div key={issue.id} className="sw-issue" data-lit={(issue.id === 3 && issue.status !== 'doing') || undefined} style={{ transform: `translateY(${rows.get(issue.id)}px)` }}>
-            <span className="sw-mark" data-status={issue.status}>
-              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
-                <circle cx="7" cy="7" r="5.6" />
-                <path d="M4.4 7.2 6.2 9l3.4-3.7" />
-              </svg>
-            </span>
-            <Text className="sw-issue__id" tone={2}>{`#${issue.id}`}</Text>
-            <Text className="sw-issue__title">{issue.title}</Text>
-            <Text className="sw-issue__owner" tone={2}>{issue.owner}</Text>
-          </div>
-        ))}
+          </Collapse>
+        </Post>
+        <Post who="reviewer" open={s.approved}><Say>Line breaks hold. #3 is approved.</Say></Post>
       </div>
     </div>
   )
 }
 
-function Scene({ s }: { s: S; layout: Layout }) {
-  return (
-    <Window title="Swarm" className="sw-window" body={{ className: 'sw-body' }}>
-      <div className="sw-top">
-        <Text className="sw-top__title">Verify CSV import</Text>
-        <Text className="sw-quiet">4 agents working</Text>
-      </div>
-      <Collapse open={s.asked && !s.passed} reveal="drop">
-        <div className="sw-ask__room">
-        <div className="sw-ask">
-          <div>
-            <Text className="sw-ask__who">parser asks to run a command</Text>
-            <code className="sw-ask__code">pytest tests/test_csv.py</code>
-          </div>
-          <div className="sw-ask__do">
-            <Button size="large">Deny</Button>
-            <span data-target="allow" data-cursor="pointer">
-              <Button variant="primary" size="large">Allow once</Button>
-            </span>
-          </div>
-        </div>
-        </div>
-      </Collapse>
-      <div className="sw-main">
-        <Chat s={s} />
-        <Board s={s} />
-      </div>
-    </Window>
-  )
-}
-
 export default function SwarmDemo() {
+  const look = new URLSearchParams(location.search).get('look') ?? 'light'
   return (
     <Stage
       width={960}
-      height={540}
+      height={600}
       initial={initial}
       poster={poster}
       script={script}
       play="once"
-      fidelity="realistic"
-      cursor={{ at: REST, style: 'large' }}
-      className="sw-stage"
-      accent="#b93a0b"
+      fidelity="standard"
+      theme={look === 'dark' ? 'dark' : 'light'}
+      cursor={{ at: REST, style: 'large', idle: 1600 }}
+      className={`sw sw-${look}`}
+      accent="#c2410c"
     >
-      {(s, _rect, layout) => <Scene s={s} layout={layout} />}
+      {(s) => (
+        <>
+          <Window title="Swarm" className="sw-window" body={{ className: 'sw-body' }}>
+            <div className="sw-head">
+              <Text className="sw-head__title">CSV importer</Text>
+            </div>
+            <Board s={s} />
+          </Window>
+          <Chat s={s} />
+        </>
+      )}
     </Stage>
   )
 }
