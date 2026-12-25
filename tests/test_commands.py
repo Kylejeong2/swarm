@@ -56,6 +56,24 @@ else:
         self.team("commands", "--wait", "1")
         self.assertGreater(time.monotonic() - start, 0.9)
 
+    def test_wait_reports_an_idle_team(self):
+        self.team("add", "agent", "inspect", "--provider", "/bin/cat")
+        self.team("run")
+        self.assertNotIn("wakes left", self.team("commands", "--wait", "5"))
+        self.team("post", "lead", "@agent check again")
+        self.team("run")
+        output = self.team("commands", "--wait", "5")
+        self.assertIn("The team is idle", output)
+        self.assertIn("No automatic wakes left", output)
+
+    def test_wait_covers_a_member_that_a_mention_wakes(self):
+        self.team("add", "agent", "inspect", "--provider", "/bin/cat", "--on-call")
+        self.team("detach")
+        self.addCleanup(self.team, "shutdown")
+        self.team("post", "lead", "@agent look at this")
+        self.team("commands", "--wait", "15")
+        self.assertEqual(self.snapshot()["workers"]["agent"]["status"], "review")
+
     def test_command_denial_reaches_member(self):
         self.command_worker("touch made")
         self.team("deny", "c1", "use the fixture instead")
