@@ -129,8 +129,9 @@ def swarm_add(
     race: bool = False,
     parent: str = "lead",
     on_call: bool = False,
+    allow: list[str] | None = None,
 ) -> str:
-    """Queue one worker or a group. On call members start at their first mention, which suits reviewers. Set parent to a member who should lead them. For groups use n or tasks. Ownership supports {i} and {task}. No owns means review only."""
+    """Queue one worker or a group. Allow lists exact commands it may run unsandboxed without asking. On call members start at their first mention, which suits reviewers. Set parent to a member who should lead them. For groups use n or tasks. Ownership supports {i} and {task}. No owns means review only."""
     check_provider(provider)
     parts = ["--mode", mode, "--slots", slots, "--seconds", seconds, "--base", base]
     parts.append("--parent=" + parent)
@@ -151,9 +152,20 @@ def swarm_add(
         parts.extend(["--n", n])
     if owns:
         parts.extend(["--owns", *owns])
+    if allow:
+        parts.extend(["--allow", *allow])
     if any(
         str(x).startswith("-")
-        for x in [name, task, base, model, fork, *(tasks or []), *(owns or [])]
+        for x in [
+            name,
+            task,
+            base,
+            model,
+            fork,
+            *(tasks or []),
+            *(owns or []),
+            *(allow or []),
+        ]
     ):
         raise ValueError("Invalid option-like argument")
     return invoke(team, "add", name, task, *parts)

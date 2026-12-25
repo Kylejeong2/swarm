@@ -98,7 +98,7 @@ async def test():
                 },
             )
             assert conflict.isError
-            await call("add", name="demo", task="Inspect the repo", n=6)
+            await call("add", name="demo", task="Inspect the repo", n=6, allow=["true"])
             await call("post", message="@demo Inspection only")
             await call("issue", action="open", title="Check the parser")
             await call("issue", action="assign", issue=1, member="lead")
@@ -122,6 +122,7 @@ async def test():
                 seconds=60,
             )
             state = json.loads(await call("control", action="json"))
+            assert ["demo-6", "true"] in state["allowed_commands"]
             first = state["workers"]["demo-1"]
             assert (
                 first["model"],

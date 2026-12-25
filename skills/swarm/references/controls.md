@@ -102,7 +102,8 @@ Members see the outcome of an issue command within a few seconds. File-only agen
 | `team commands --wait 300` | Waits up to 300 seconds, then lists. Returns early when a request is pending, or when no member or allowed command is active. |
 | `team allow c3` | Runs it once in the member's checkout |
 | `team allow c3 always` | Also runs the same command from the same member without asking again |
-| `team deny c3 'reason'` | Refuses it, or revokes a standing approval |
+| `team add fix 'Repair rows' --owns src --allow 'pnpm test' 'pnpm typecheck'` | Approves these exact commands for the new member before it starts. Its brief lists them. |
+| `team deny c3 'reason'` | Refuses it, or revokes a standing approval, including one from --allow |
 
 Only the lead can answer, from the command line, the dashboard or swarm_command. The dispatcher runs allowed commands, so it must be running. Commands run without a shell, so operators such as && are rejected. A request can still name a shell or script, so read it.
 
