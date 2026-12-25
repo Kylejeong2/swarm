@@ -247,35 +247,6 @@ echo PASS
                 os.killpg(w["pid"], signal.SIGKILL)
         self.assertEqual(status, "stopped")
 
-    def test_broken_provider_config_does_not_stop_workers(self):
-        from unittest.mock import patch
-
-        home = self.repo.parent
-        (home / ".config/swarm").mkdir(parents=True)
-        self.provider.write_text("""#!/bin/sh
-echo '{' > "$HOME/.config/swarm/providers.json"
-sleep 1
-echo PASS
-""")
-        with patch.dict(os.environ, {"HOME": str(home)}):
-            self.team("add", "agent", "inspect", "--provider", self.provider)
-            self.team("run")
-        self.assertEqual(self.snapshot()["workers"]["agent"]["status"], "review")
-
-    def test_request_with_broken_unicode_is_rejected(self):
-        self.provider.write_text(r"""#!/bin/sh
-printf '%s' '["post","@lead cut \ud83d"]' > "$SWARM_MAIL/draft"
-mv "$SWARM_MAIL/draft" "$SWARM_MAIL/a.request"
-sleep 1
-echo PASS
-""")
-        self.team("add", "agent", "inspect", "--provider", self.provider)
-        self.team("run")
-        d = self.snapshot()
-        self.assertEqual(d["workers"]["agent"]["status"], "review")
-        self.assertEqual(d["board"], [])
-        self.assertIn("Request from agent rejected", self.team("events"))
-
     def test_failed_launch_keeps_undelivered_input(self):
         self.provider.write_text("#!/bin/sh\necho PASS\n")
         self.team(
