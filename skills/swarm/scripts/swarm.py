@@ -123,6 +123,9 @@ def parser():
         "--on-call", action="store_true", help="Start at the first mention"
     )
     add.add_argument("--mode", choices=["share", "inherit", "branch"], default="share")
+    add.add_argument(
+        "--allow", nargs="+", default=[], help="Commands to run without asking"
+    )
     group = add.add_mutually_exclusive_group()
     group.add_argument("--n", type=positive)
     group.add_argument("--tasks", nargs="+")
@@ -275,6 +278,9 @@ def add_group(d, a, cursor):
                 cursor=cursor,
             )
         )
+        if a.allow:
+            commands.preapprove(d, n, a.allow)
+            briefs.append(f"{n} may run without asking: {', '.join(a.allow)}")
     return briefs
 
 

@@ -125,6 +125,13 @@ one per line in plain text with nothing after them. They run when you finish. Ex
 REQUEST ["issue","return","7","what to fix"]"""
 
 
+def allowance(d, n):
+    texts = commands.approved(d, n)
+    if not texts:
+        return ""
+    return "\nThese exact commands run without asking:\n" + "\n".join(texts)
+
+
 def closing_requests(report):
     lines = []
     for line in reversed(report.rstrip().splitlines()):
@@ -200,7 +207,7 @@ new unique *.request there containing a JSON argument array such as ["post","@le
 or ["issue","pick","7"]. Its outcome appears beside it with the extension .result.
 Check before decisions. Don't poll. Mentions can consume follow-up turns.
 End with PASS, ISSUES or BLOCKED, files, tests, evidence and next steps.
-{CLOSING if w["mode"] == "inherit" else COMMANDS}
+{CLOSING if w["mode"] == "inherit" else COMMANDS + allowance(d, n)}
 {moved(tree, w)}
 Helper reports:
 {chr(10).join(w.get("reports", []))[-20000:]}

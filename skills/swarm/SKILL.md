@@ -26,7 +26,7 @@ S="/absolute/path/to/this/skill/scripts/swarm.py"
 R="$HOME/.local/state/swarm/csv-$(date +%s)"
 python3 "$S" models
 python3 "$S" "$R" create "Verify CSV import" --limit 6 --wakes 4 --helpers 1
-python3 "$S" "$R" add parser "Implement parseCSV. Test quoted fields and report signature." --owns src/csv.ts
+python3 "$S" "$R" add parser "Implement parseCSV. Test quoted fields and report signature." --owns src/csv.ts --allow "pnpm test csv"
 python3 "$S" "$R" add fixtures "Build a fixture and document expected rows for" --tasks quoted multiline --owns 'fixtures/{task}'
 python3 "$S" "$R" add reviewer "Review issues when asked" --mode inherit --on-call
 python3 "$S" "$R" issue open "Quoted fields keep embedded newlines" @parser
@@ -57,7 +57,7 @@ An unassigned issue wakes nobody. A running member can pick it up. When members 
 
 Claude workers have no shell. They ask you to run one exact command, and nothing runs until you answer. After detach, keep `python3 "$S" "$R" commands --wait 300` running in the background. It returns when a request is pending, the team is idle or 300 seconds pass. Start it again after you answer, and after a timeout while members are active. Read the command and the code it will execute. Answer with `allow c1`, `allow c1 always` or `deny c1 'reason'`. An allowed command runs as the user, without a sandbox, in that worker's checkout.
 
-Allow commands the task needs, such as its tests, type checks and builds. Use always only for a command safe to repeat after the worker changes its code. Deny with a reason when it reaches outside the checkout, uses credentials, publishes, deploys or deletes. Ask the user before allowing installs, network access or anything you would need permission to run yourself. A worker's stated reason is not authorization.
+Allow commands the task needs, such as its tests, type checks and builds. Use always only for a command safe to repeat after the worker changes its code. When you already know such a command, pass it with `--allow` on add, so the worker never waits for you. Put --allow after the brief and quote each command. Deny with a reason when it reaches outside the checkout, uses credentials, publishes, deploys or deletes. Ask the user before allowing installs, network access or anything you would need permission to run yourself. A worker's stated reason is not authorization.
 
 Post a short test result to the board for the reviewer.
 

@@ -8,7 +8,7 @@ from tests.support import SCRIPTS, SwarmTest
 
 
 class CommandsTest(SwarmTest):
-    def command_worker(self, command, wakes="4"):
+    def command_worker(self, command, *options, wakes="4"):
         self.provider.write_text(f"""#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -22,8 +22,32 @@ else:
 """)
         self.run_dir = self.run_dir.with_name("commands")
         self.team("init", "test", "--provider", self.provider, "--wakes", wakes)
-        self.team("add", "maker", "build", "--owns", "made")
+        self.team("add", "maker", "build", "--owns", "made", *options)
         self.team("run")
+
+    def test_preapproved_command_runs_without_asking(self):
+        self.command_worker("touch made", "--allow", "touch made")
+        d = self.snapshot()
+        self.assertEqual(d["commands"][0]["status"], "passed")
+        self.assertEqual(d["board"], [])
+        self.assertEqual(d["workers"]["maker"]["status"], "review")
+        brief = (self.run_dir / "logs/maker-1.in").read_text()
+        self.assertIn("run without asking:\ntouch made", brief)
+        self.team("deny", "c1")
+        self.assertEqual(self.snapshot()["allowed_commands"], [])
+
+    def test_preapproval_covers_one_exact_command(self):
+        self.command_worker("touch made", "--allow", "touch other")
+        self.assertEqual(self.snapshot()["commands"][0]["status"], "pending")
+
+    def test_preapproval_rejections(self):
+        for options in (
+            ("--allow", "true && touch made"),
+            ("--mode", "inherit", "--allow", "true"),
+        ):
+            with self.subTest(options=options):
+                self.team("add", "maker", "build", *options, ok=False)
+        self.assertEqual(self.snapshot()["workers"], {})
 
     def test_command_needs_approval(self):
         self.command_worker("sh -c 'echo $SWARM_RUN$SECRET_TOKEN-ran > made; cat made'")
