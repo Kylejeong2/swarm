@@ -33,11 +33,7 @@ from team import (
 )
 
 
-def publish(root, mail, d, rows, n):
-    issues.share_patches(d, root, n, mail)
-    commands.share(d, root, n, mail)
-    member = d["workers"][n]
-    identity = [n, "all", member["group"]]
+def overview(d, rows):
     try:
         available = models()
     except (
@@ -49,23 +45,31 @@ def publish(root, mail, d, rows, n):
         AttributeError,
     ) as error:
         available = {"error": f"Check providers.json: {error}"}
-    for name, value in (
-        ("board", render(rows)),
-        (
-            "inbox",
-            render([r for r in rows if not set(identity).isdisjoint(addressed(r[2]))]),
-        ),
-        ("messages.json", json.dumps(rows)),
-        ("notice", member.get("notice", "")),
-        ("status", json.dumps(roster(d))),
-        ("issues", issues.listing(d)),
-        ("commands", commands.listing(d)),
-        ("models", json.dumps(available)),
-    ):
+    return {
+        "board": render(rows),
+        "messages.json": json.dumps(rows),
+        "status": json.dumps(roster(d)),
+        "issues": issues.listing(d),
+        "commands": commands.listing(d),
+        "models": json.dumps(available),
+    }
+
+
+def publish(root, mail, d, rows, n, shared, sent):
+    issues.share_patches(d, root, n, mail)
+    commands.share(d, root, n, mail)
+    member = d["workers"][n]
+    identity = {n, "all", member["group"]}
+    inbox = [r for r in rows if not identity.isdisjoint(addressed(r[2]))]
+    files = shared | {"inbox": render(inbox), "notice": member.get("notice", "")}
+    for name, value in files.items():
+        if sent.get(name) == value:
+            continue
         tmp = mail / (name + ".tmp")
         tmp.unlink(missing_ok=True)
         tmp.write_text(value)
         tmp.replace(mail / name)
+        sent[name] = value
 
 
 def process_requests(root, d, n, mail):
@@ -168,7 +172,8 @@ def launch(root, d, n):
     (mail / "identity").write_text(json.dumps(identity))
     w.pop("notice", None)
     rows = messages(root / "board")
-    publish(root, mail, d, rows, n)
+    sent = {}
+    publish(root, mail, d, rows, n, overview(d, rows), sent)
     w["cursor"] = len(rows)
     helper = shlex.join([sys.executable, str(SCRIPT), "member", str(mail)])
     mentions = [r for r in rows if not set(identity).isdisjoint(addressed(r[2]))]
@@ -243,11 +248,11 @@ Recent inbox:
     for _, item in commands.undelivered(d, n):
         item["delivered"] = True
     w.update(status="running", pid=proc.pid, started=time.time(), nudged=False)
-    return proc, time.monotonic() + w["seconds"], prefix, mail, env
+    return proc, time.monotonic() + w["seconds"], prefix, mail, env, sent
 
 
 def finish(root, d, n, job, reason):
-    proc, _, prefix, mail, env = job
+    proc, _, prefix, mail, env, _ = job
     if reason and proc.poll() is None:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGTERM)
@@ -473,7 +478,7 @@ def dispatch(root, persistent=False):
                                 f"Recovered {n}. Inspect partial work.",
                             )
                     for n, job in list(active.items()):
-                        p, end, _, mail, _ = job
+                        p, end, _, mail, _, _ = job
                         s = d["workers"][n]["status"]
                         reason = {"stopping": "stopped", "pausing": "held"}.get(s)
                         if not reason and time.monotonic() > end:
@@ -487,8 +492,9 @@ def dispatch(root, persistent=False):
                     schedule(root, d, active)
                     if active:
                         rows = messages(root / "board")
+                        shared = overview(d, rows)
                         for name, job in active.items():
-                            publish(root, job[3], d, rows, name)
+                            publish(root, job[3], d, rows, name, shared, job[5])
                 if not active and not jobs and not persistent:
                     return
                 time.sleep(0.4 if active or jobs else 1)

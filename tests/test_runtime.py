@@ -322,6 +322,31 @@ echo PASS
         time.sleep(2.2)
         self.assertFalse((self.run_dir / "late").exists())
 
+    def test_publish_writes_only_changed_files(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.addCleanup(sys.path.pop, 0)
+        import runtime
+
+        self.team("add", "agent", "inspect", "--provider", "/bin/cat")
+        d = self.snapshot()
+        mail = self.run_dir / "mail"
+        rows, sent = [], {}
+
+        def publish():
+            shared = runtime.overview(d, rows)
+            runtime.publish(self.run_dir, mail, d, rows, "agent", shared, sent)
+            return {p.name: p.stat().st_ino for p in mail.iterdir()}
+
+        first = publish()
+        self.assertEqual(publish(), first)
+        rows.append(["2026-01-01 00:00:00", "lead", "@agent look"])
+        d["workers"]["agent"]["notice"] = "Check the board"
+        second = publish()
+        changed = {name for name in first if first[name] != second[name]}
+        self.assertEqual(changed, {"board", "inbox", "messages.json", "notice"})
+        self.assertIn("@agent look", (mail / "inbox").read_text())
+        self.assertEqual((mail / "notice").read_text(), "Check the board")
+
     def test_nul_in_prompt_does_not_crash_launch(self):
         from unittest.mock import patch
 
