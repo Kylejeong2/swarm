@@ -2,6 +2,8 @@
 
 Compare a single reviewer with six independent reviewers and six communicating reviewers. Use the same provider, pinned model, checkout, time limit and scope in all arms. Each reviewer sees the entire fixture. Comparing the two teams isolates the value of communication better than comparing a team with one worker alone.
 
+The default fixture contains 20 functions, with 10 known bugs and 10 correct controls. It covers boundary conditions, rounding, circular arithmetic, ordering and tiered pricing. To reproduce the original 12-function trial, pass `--classic` to both `prepare` and `score`. Use the same version for every arm. Scoring an older run without that flag counts four extra misses.
+
 ## Run one paired trial
 
 First link the `swarm` command as shown in the [main README](../README.md#use-the-cli-directly). Start at the root of this repository. Set P to the provider you use (codex, claude or agy) and M to a model it can run. Preparation and scoring are offline. The three run commands together spend 13 model turns. For each repeat, go back to the repository root and run the whole block again. It creates a new directory each time.

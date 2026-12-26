@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-CASES = {
+CLASSIC = {
     "stock": (
         "Accept an order when requested quantity is at most available stock.",
         "qty < stock",
@@ -64,6 +64,55 @@ CASES = {
         (1, 1),
     ),
 }
+CASES = {
+    **CLASSIC,
+    "quorum": (
+        "Return whether yes votes are strictly more than half of all votes.",
+        "yes >= total // 2",
+        (2, 5, False),
+    ),
+    "split": (
+        (
+            "Share units equally among people. Give one extra to each of the first "
+            "remainder people. Return the share for zero-based index i."
+        ),
+        "units // people + (i < units % people)",
+        None,
+    ),
+    "clock": (
+        "Minutes forward from start to end on a 60-minute dial, zero if equal.",
+        "abs(end - start) % 60",
+        (55, 5, 10),
+    ),
+    "nearest": (
+        "Round units to the nearest multiple of step, breaking ties upward.",
+        "((2 * units + step) // (2 * step)) * step",
+        None,
+    ),
+    "median": (
+        "Return the middle of three numbers after sorting, including duplicates.",
+        "min(max(a, b), c)",
+        (8, 5, 1, 5),
+    ),
+    "distance": (
+        (
+            "Return the number of moves on a grid allowing horizontal, vertical "
+            "and diagonal unit moves along a shortest path."
+        ),
+        "max(abs(x1 - x2), abs(y1 - y2))",
+        None,
+    ),
+    "fee": (
+        "Charge 2 per unit for the first 10 units and 1 per additional unit.",
+        "units * (2 if units <= 10 else 1)",
+        (11, 21),
+    ),
+    "wrap": (
+        "Return the zero-based position after moving backward by moves on a ring.",
+        "(position - moves) % length",
+        None,
+    ),
+}
 PARAMS = [
     "qty, stock",
     "elapsed, limit",
@@ -77,6 +126,14 @@ PARAMS = [
     "expiry, now",
     "previous, maximum",
     "attempt",
+    "yes, total",
+    "units, people, i",
+    "start, end",
+    "units, step",
+    "a, b, c",
+    "x1, y1, x2, y2",
+    "units",
+    "position, moves, length",
 ]
 BRIEF = """Review checks.py against its docstrings. Inputs are integers from 0 through 100.
 Page, size and attempt are positive. Intervals are nonempty and ordered by their endpoints.
@@ -85,17 +142,26 @@ counterexample, expected and actual results. If none, say PASS. Read only the tw
 """
 
 
-def source():
+EXTRA_RULES = """Total, people, step and length are positive. Yes votes cannot exceed total.
+Index i is below people. Dial values are below 60. Position is below length.
+"""
+
+
+def source(classic=False):
+    cases = CLASSIC if classic else CASES
+    params_list = PARAMS[: len(CLASSIC)] if classic else PARAMS
     return "\n".join(
         f'def {name}({params}):\n    """{spec}"""\n    return {expr}\n'
-        for (name, (spec, expr, _)), params in zip(CASES.items(), PARAMS, strict=True)
+        for (name, (spec, expr, _)), params in zip(
+            cases.items(), params_list, strict=True
+        )
     )
 
 
-def prepare(root):
+def prepare(root, classic=False):
     root.mkdir(parents=True)
-    (root / "checks.py").write_text(source())
-    (root / "brief.txt").write_text(BRIEF)
+    (root / "checks.py").write_text(source(classic))
+    (root / "brief.txt").write_text(BRIEF if classic else BRIEF + EXTRA_RULES)
     for args in (
         ["init", "-q"],
         ["add", "checks.py", "brief.txt"],
@@ -112,12 +178,13 @@ def prepare(root):
         subprocess.run(["git", *args], cwd=root, check=True)
 
 
-def score(root):
+def score(root, classic=False):
     d = json.loads((root / "state.json").read_text())
     workers = d["workers"]
     if not workers:
         raise ValueError("Empty team")
-    expected = {name for name, (_, _, witness) in CASES.items() if witness}
+    cases = CLASSIC if classic else CASES
+    expected = {name for name, (_, _, witness) in cases.items() if witness}
     started = [w["started"] for w in workers.values() if "started" in w]
     ended = [w["ended"] for w in workers.values() if "ended" in w]
     claims = []
@@ -164,8 +231,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["prepare", "score"])
     parser.add_argument("directory", type=Path)
+    parser.add_argument(
+        "--classic", action="store_true", help="Use the original 12 cases"
+    )
     args = parser.parse_args()
     if args.action == "prepare":
-        prepare(args.directory)
+        prepare(args.directory, args.classic)
     else:
-        print(json.dumps(score(args.directory), indent=2))
+        print(json.dumps(score(args.directory, args.classic), indent=2))
