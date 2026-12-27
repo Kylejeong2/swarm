@@ -6,13 +6,14 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 
-from team import SCRIPT, messages, validate_request
+from team import DIRECT, SCRIPT, messages, pending_requests, validate_request
 
 
 def snapshot(root):
     data = json.loads((root / "state.json").read_text())
     data.pop("context", None)
     data["board"] = messages(root / "board")
+    data["pending"] = pending_requests(data["board"])
     data["events"] = messages(root / "board", "events")[-60:]
     if not data.get("daemon") and not any(
         w["status"] in ("running", "stopping", "pausing")
@@ -80,7 +81,7 @@ def serve(root):
                 if not 0 < size <= 16384:
                     raise ValueError("Invalid size")
                 op, *parts = json.loads(self.rfile.read(size))
-                if op == "issue":
+                if op in ("issue", *DIRECT):
                     validate_request([op, *parts])
                 elif (
                     len(parts)

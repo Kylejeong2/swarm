@@ -216,6 +216,21 @@ def swarm_post(team: str, message: str) -> str:
 
 
 @server.tool()
+def swarm_message(
+    team: str,
+    action: Literal["tell", "ask", "ack", "reply"],
+    target: str,
+    message: str = "",
+) -> str:
+    """Tell a member silently or ask for an answer. For ack and reply use the request ID as target. Only ask and reply can wake a member."""
+    if action == "ack":
+        if message:
+            raise ValueError("Use reply to send an answer")
+        return invoke(team, action, "--", target)
+    return invoke(team, action, "--", target, message)
+
+
+@server.tool()
 def swarm_search(
     team: str,
     query: str = "",
@@ -242,6 +257,7 @@ def swarm_control(
         "status",
         "json",
         "board",
+        "pending",
         "events",
         "detach",
         "shutdown",

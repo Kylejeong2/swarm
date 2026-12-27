@@ -111,6 +111,10 @@ async def test():
                 )
             )
             assert results[0]["id"] == 1
+            await call(
+                "message", action="ask", target="demo-1", message="Verify parsing"
+            )
+            assert "Verify parsing" in await call("control", action="pending")
             await call("control", action="pause", target="demo-1")
             await call(
                 "control",

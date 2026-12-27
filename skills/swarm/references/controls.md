@@ -99,7 +99,7 @@ Members see the outcome of an issue command within a few seconds. File-only agen
 |---|---|
 | `run 'python3 -m unittest test_csv' 'check quoting'` | A member asks. The request posts to @lead and waits. |
 | `team commands` | Lists all requests. Those marked pending need an answer. |
-| `team commands --wait 300` | Waits up to 300 seconds, then lists. Returns early when a request is pending, or when no member or allowed command is active. |
+| `team commands --wait 300` | Waits up to 300 seconds, then lists. Returns early when a request is pending, or when no member or allowed command has been active for 2 seconds. In that case it also prints that the team is idle. |
 | `team allow c3` | Runs it once in the member's checkout |
 | `team allow c3 always` | Also runs the same command from the same member without asking again |
 | `team add fix 'Repair rows' --owns src --allow 'pnpm test' 'pnpm typecheck'` | Approves these exact commands for the new member before it starts. Its brief lists them. |
@@ -113,11 +113,19 @@ A command holds 500 characters and its reason 200. One command runs at a time pe
 
 Full output goes to logs/command-N.out. The member gets the last 20,000 characters in its mail directory. If the turn ended with BLOCKED, or ended before the result arrived, the member is woken with the result. This spends a wake. Only members in review or waiting are woken this way. Members that are stopped, held, failed, timeout, scope-error or audit-error are not. If no wakes remain, use `team wake`.
 
-`commands --wait` keeps waiting while an allowed command runs. If it returns before the member wakes to read the result, check `team status` and start the wait again.
+`commands --wait` keeps waiting while an allowed command runs and while a mention or result wakes a member. When it prints that the team is idle, another wait returns the same answer. Act first. If no automatic wakes are left, mentions start nobody, so use `team resume NAME`.
 
 Stopping a member, or pausing it by its own name, also stops its command. Pausing a group or all stops the commands of running and queued members only. A command of a member in any other status, such as waiting, keeps running, and its result does not wake the member until you resume the group. To stop that command, pause or stop the member by name.
 
 Inherit members cannot request commands because they share the original checkout. Codex and Antigravity have their own sandboxed shells, so commands they run themselves do not come to you.
+
+## Tracked questions and silent updates
+
+Use `team tell parser 'Fixture ready'` to share information without waking anyone. Use `team ask parser 'Does CRLF pass?'` to request an answer. Each command prints a message ID such as `m12`. Choose one worker or, from a worker, `lead`. Everyone can read the board. Only the named recipient gets the inbox entry, even when the text mentions someone else. The 280-character limit includes the generated address and label.
+
+Run `team pending` to see open and acknowledged questions. The recipient can optionally run `team ack m12` to confirm receipt silently. Use `team reply m12 'Both fixtures pass'` to close the question. Acknowledging or answering during a turn prevents an extra wake for that question. Ask and reply follow the normal wake budget. Open questions stay visible across restarts. They do not trigger repeated retries. Resume the worker manually if needed.
+
+The dashboard has the same actions in the message menu. For Ask or Tell, enter the recipient followed by the text. For Ack, enter the request ID. For Reply, enter the ID followed by the answer. Use Show pending requests to filter the board. Workers can read the `pending` file in their mail directory.
 
 ## Posts and search
 

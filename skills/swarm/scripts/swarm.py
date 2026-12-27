@@ -15,6 +15,7 @@ import compute
 import issues
 from runtime import alive, detach, dispatch, recover, worker_env
 from team import (
+    DIRECT,
     ISSUE_ARGUMENTS,
     LIVE,
     NAME,
@@ -23,16 +24,20 @@ from team import (
     addressed,
     check_name,
     control,
+    direct_message,
     encodable,
     event,
     executable,
     git,
     host_provider,
+    listing_requests,
     messages,
     models,
+    pending_requests,
     positive,
     post,
     queue,
+    recipients,
     register,
     render,
     require,
@@ -72,14 +77,17 @@ def display(root, action):
                 or f"exit {w.get('exit')}, see logs/{n}-{w['attempt']}.err"
             )
             print(f"  {reason}")
-    for _, sender, body in rows:
-        for target in re.findall(r"@([a-z0-9_-]+)", body):
+    for row in rows:
+        sender = row[1]
+        for target in recipients(row):
             if target in d["workers"] or target == "lead":
                 edges.add((sender, target))
     print("  ".join(f"{a} → {b}" for a, b in sorted(edges)))
     print(issues.listing(d))
     print(commands.listing(d, "pending"))
     print(render(rows[-12:]))
+    if pending := pending_requests(rows):
+        print(listing_requests(pending))
 
 
 def warn_unreachable(d, text):
@@ -166,6 +174,12 @@ def parser():
         cmd.add_argument("name")
         if op == "model":
             cmd.add_argument("value")
+    for op, count in DIRECT.items():
+        cmd = sub.add_parser(op)
+        cmd.add_argument("target", metavar="TARGET" if op in ("ask", "tell") else "mID")
+        if count == 2:
+            cmd.add_argument("body")
+    sub.add_parser("pending")
     send = sub.add_parser("post")
     send.add_argument("name")
     send.add_argument("body")
@@ -228,15 +242,27 @@ def create(root, a):
     print(root)
 
 
+IDLE_SECONDS = 2
+
+
 def wait_for_requests(root, seconds):
     end = time.monotonic() + (seconds or 0)
+    idle_since = None
     while True:
         d = json.loads((root / "state.json").read_text())
         busy = any(
             w["status"] in LIVE | {"queued"} for w in d["workers"].values()
         ) or any(c["status"] in ("allowed", "running") for c in d.get("commands", []))
-        if commands.listing(d, "pending") or not busy or time.monotonic() >= end:
+        now = time.monotonic()
+        idle_since = None if busy else idle_since or now
+        settled = idle_since and now - idle_since >= IDLE_SECONDS
+        pending = commands.listing(d, "pending")
+        if pending or settled or now >= end:
             print(commands.listing(d))
+            if seconds and settled and not pending:
+                print("The team is idle. Nothing changes until you act.")
+                if not d["wakes"]:
+                    print("No automatic wakes left. Run resume NAME to start a member.")
             return
         time.sleep(0.5)
 
@@ -392,10 +418,10 @@ def member(mail, parts):
                 identity,
             )
         )
-    elif parts[0] in ("status", "models", "notice", "issues", "commands"):
+    elif parts[0] in ("status", "models", "notice", "issues", "commands", "pending"):
         require(len(parts) == 1, "Unexpected member arguments")
         print((mail / parts[0]).read_text())
-    elif parts[0] in ("issue", "run"):
+    elif parts[0] in ("issue", "run", *DIRECT):
         await_outcome(queue(mail, parts))
     else:
         queue(mail, parts)
@@ -442,9 +468,23 @@ def main():
         saved.get("version") == 2,
         "Legacy run. Preserve its files and start a v2 run.",
     )
+    if op == "pending":
+        print(listing_requests(pending_requests(messages(board))))
+        return
+    if op in DIRECT:
+        parts = [op, a.target]
+        if DIRECT[op] == 2:
+            parts.append(a.body)
+        with state(root) as d:
+            meta = direct_message(board, d, "lead", parts)
+            print(meta["id"])
+            if op in ("ask", "reply"):
+                warn_unreachable(d, "@" + meta["to"])
+        return
     if op == "post":
         require(re.fullmatch(NAME, a.name), "Invalid sender")
-        post(board, a.name, a.body, saved)
+        with state(root) as d:
+            post(board, a.name, a.body, d)
         return warn_unreachable(saved, a.body)
     if op in ("board", "events"):
         print(search(messages(board, "posts" if op == "board" else "events"), a))

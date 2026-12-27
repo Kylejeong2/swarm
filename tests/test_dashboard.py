@@ -147,6 +147,27 @@ class DashboardTest(SwarmTest):
         )
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_request_filter_and_reply(self):
+        self.browser("""
+server.state.board=[['','a','@lead [ask m1] Check @b',{kind:'ask',id:'m1',to:'lead'}],['','b','@lead other']]
+server.state.pending={m1:{acknowledged:true}}
+await refresh()
+get('pending').onclick()
+assert.match(get('feed').innerHTML,/Acknowledged/)
+assert.doesNotMatch(get('feed').innerHTML,/other/)
+get('recipient').value='b'
+assert.equal(filtered().length,0)
+let sent
+globalThis.fetch=async(path,options)=>{
+  if(path==='/control')sent=JSON.parse(options.body)
+  return {ok:true,json:async()=>'',text:async()=>JSON.stringify(server.state)}
+}
+get('mode').value='reply'
+get('message').value='m1 Both fixtures pass'
+await get('compose').onsubmit({preventDefault(){}})
+assert.deepEqual(sent,['reply','m1','Both fixtures pass'])
+""")
+
     def test_refresh_keeps_keyboard_focus(self):
         self.browser("""
 get('issues').kids[0].focus()

@@ -67,6 +67,10 @@ You can answer requests in the dashboard. To use the commands below, open a seco
 |---|---|
 | See the team, issues and recent chat | `swarm "$R" status` |
 | Answer a command request | `swarm "$R" allow c1` or `swarm "$R" deny c1 "reason"` |
+| Share an update without waking anyone | `swarm "$R" tell parser "The fixture is ready"` |
+| Ask for an answer | `swarm "$R" ask parser "Does CRLF pass?"` |
+| See who owes an answer | `swarm "$R" pending` |
+| Acknowledge a question addressed to you, then answer it | `swarm "$R" ack m12`, then `swarm "$R" reply m12 "Yes, ship it"` |
 | Say something to a worker | `swarm "$R" post lead "@parser check CRLF too"` |
 | Pause everyone, then continue | `swarm "$R" pause all`, `swarm "$R" resume all` |
 | Take a reviewed patch, from the project root | `git apply "$R/patches/issue-1-r1.full.patch"` |
