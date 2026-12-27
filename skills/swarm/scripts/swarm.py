@@ -131,6 +131,9 @@ def parser():
         "--on-call", action="store_true", help="Start at the first mention"
     )
     add.add_argument("--mode", choices=["share", "inherit", "branch"], default="share")
+    add.add_argument(
+        "--allow", nargs="+", default=[], help="Commands to run without asking"
+    )
     group = add.add_mutually_exclusive_group()
     group.add_argument("--n", type=positive)
     group.add_argument("--tasks", nargs="+")
@@ -239,15 +242,27 @@ def create(root, a):
     print(root)
 
 
+IDLE_SECONDS = 2
+
+
 def wait_for_requests(root, seconds):
     end = time.monotonic() + (seconds or 0)
+    idle_since = None
     while True:
         d = json.loads((root / "state.json").read_text())
         busy = any(
             w["status"] in LIVE | {"queued"} for w in d["workers"].values()
         ) or any(c["status"] in ("allowed", "running") for c in d.get("commands", []))
-        if commands.listing(d, "pending") or not busy or time.monotonic() >= end:
+        now = time.monotonic()
+        idle_since = None if busy else idle_since or now
+        settled = idle_since and now - idle_since >= IDLE_SECONDS
+        pending = commands.listing(d, "pending")
+        if pending or settled or now >= end:
             print(commands.listing(d))
+            if seconds and settled and not pending:
+                print("The team is idle. Nothing changes until you act.")
+                if not d["wakes"]:
+                    print("No automatic wakes left. Run resume NAME to start a member.")
             return
         time.sleep(0.5)
 
@@ -289,6 +304,9 @@ def add_group(d, a, cursor):
                 cursor=cursor,
             )
         )
+        if a.allow:
+            commands.preapprove(d, n, a.allow)
+            briefs.append(f"{n} may run without asking: {', '.join(a.allow)}")
     return briefs
 
 
