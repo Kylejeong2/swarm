@@ -288,6 +288,7 @@ print("PASS")
         self.assertEqual((a["attempt"], b["attempt"], c["attempt"]), (0, 0, 1))
 
     def test_stop_cursor_and_pause_during_shutdown(self):
+        import fcntl
         import signal
 
         script = SCRIPTS / "swarm.py"
@@ -308,14 +309,20 @@ echo PASS
                     ):
                         break
                     time.sleep(0.05)
-                os.kill(proc.pid, signal.SIGSTOP)
+                with (self.run_dir / "lock").open("a") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    os.kill(proc.pid, signal.SIGSTOP)
                 self.team("stop", "first")
                 self.team("post", "lead", "@first check after stop")
                 self.team("pause", "second")
                 self.team("shutdown")
             finally:
                 os.kill(proc.pid, signal.SIGCONT)
-                proc.wait(timeout=15)
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    raise
         self.assertEqual(self.snapshot()["workers"]["second"]["status"], "held")
         self.team("run")
         self.assertEqual(self.snapshot()["workers"]["first"]["attempt"], 2)
