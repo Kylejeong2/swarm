@@ -242,7 +242,7 @@ def wait_for_requests(root, seconds):
         pending = commands.listing(d, "pending")
         if pending or settled or now >= end:
             print(commands.listing(d))
-            if seconds and not busy and not pending:
+            if seconds and settled and not pending:
                 print("The team is idle. Nothing changes until you act.")
                 if not d["wakes"]:
                     print("No automatic wakes left. Run resume NAME to start a member.")

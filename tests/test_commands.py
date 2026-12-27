@@ -66,6 +66,11 @@ else:
         self.assertIn("The team is idle", output)
         self.assertIn("No automatic wakes left", output)
 
+    def test_short_wait_does_not_report_an_unsettled_team(self):
+        self.team("add", "agent", "inspect", "--provider", "/bin/cat")
+        self.team("run")
+        self.assertNotIn("The team is idle", self.team("commands", "--wait", "1"))
+
     def test_wait_covers_a_member_that_a_mention_wakes(self):
         self.team("add", "agent", "inspect", "--provider", "/bin/cat", "--on-call")
         self.team("detach")
