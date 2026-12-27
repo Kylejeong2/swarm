@@ -15,7 +15,7 @@ mark{background:transparent;color:var(--accent)}
 h1{font-size:24px;line-height:1.3;margin:10px 0 12px;font-weight:650;overflow-wrap:anywhere;max-height:94px;overflow:auto}
 h2{font-size:15px;margin:22px 0 6px;font-weight:650}
 h2 span{color:var(--muted);font-weight:400;margin-left:6px}
-button,input{font:inherit;color:inherit;background:var(--panel);border:1px solid #cfc7bd;border-radius:8px;padding:8px 12px}
+button,input,select{font:inherit;color:inherit;background:var(--panel);border:1px solid #cfc7bd;border-radius:8px;padding:8px 12px}
 button{cursor:pointer;font-weight:550}
 button:hover{background:var(--wash)}
 button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -87,8 +87,9 @@ dialog::backdrop{background:#24201c66}
 <div id="workspace" data-pane="Chat">
 <section id="chat" aria-label="Team chat">
 <div id="filters"><input type="search" aria-label="Search messages" placeholder="Search messages" id="query"><input aria-label="From" id="sender" placeholder="From"><input aria-label="To" id="recipient" placeholder="To"></div>
+<button id="pending" hidden aria-pressed="false"></button>
 <div id="feed" tabindex="0" aria-label="Messages"></div>
-<form id="compose"><input id="message" aria-label="Message" maxlength="280" placeholder="@member or #issue, then your message" required autocomplete="off"><button class="primary">Post</button></form>
+<form id="compose"><select id="mode" aria-label="Message type"><option value="post">Post</option><option value="tell">Tell</option><option value="ask">Ask</option><option value="ack">Ack</option><option value="reply">Reply</option></select><input id="message" aria-label="Message" maxlength="280" placeholder="@member or #issue, then your message" required autocomplete="off"><button class="primary">Send</button></form>
 </section>
 <section id="work" aria-label="Issues">
 <div id="issues"></div>
@@ -130,11 +131,17 @@ function details(){
 function diagnostics(w){
   return [w.launch_error,w.lease_error?'Check failed lease release at '+w.lease_error:'',w.usage_error?'Invalid cost report':'',w.next_model?'Next model '+w.next_model:''].filter(Boolean).join(' · ')
 }
+let onlyPending=false
+get('pending').onclick=()=>{onlyPending=!onlyPending;drawBoard()}
 function filtered(){
   const q=get('query').value.trim().toLowerCase()
   const from=get('sender').value.trim().replace(/^@/,'')
   const to=get('recipient').value.trim().replace(/^@/,'')
-  return data.board.filter(([,n,b])=>b.toLowerCase().includes(q)&&(!from||n===from)&&(!to||Array.from(b.matchAll(/(?<![\w@])@([a-z0-9_-]+)/g),m=>m[1]).includes(to)))
+  return data.board.filter(([,n,b,meta])=>{
+    if(onlyPending&&!data.pending?.[meta?.id])return false
+    const targets=meta?[meta.to]:Array.from(b.matchAll(/(?<![\w@])@([a-z0-9_-]+)/g),m=>m[1])
+    return b.toLowerCase().includes(q)&&(!from||n===from)&&(!to||targets.includes(to))
+  })
 }
 get('close').onclick=()=>get('detail').close()
 async function send(parts){
@@ -142,7 +149,7 @@ async function send(parts){
     const r=await fetch('/control',{method:'POST',headers,body:JSON.stringify(parts)})
     const answer=await r.json()
     if(!r.ok)throw Error(answer)
-    get('error').textContent=parts[0]==='post'?answer.trim():''
+    get('error').textContent=['post','ask','reply'].includes(parts[0])?answer.trim().replace(/^m\d+\s*/,''):''
     await refresh()
     return true
   }catch(e){
@@ -153,7 +160,12 @@ async function submit(e,id,parts){
   e.preventDefault()
   const input=get(id),text=input.value
   input.value=''
-  if(!await send([...parts,text]))input.value=[text,input.value].filter(Boolean).join(' ')
+  if(id==='message'&&parts[0]!=='post'){
+    const [target,...body]=text.trim().split(/\s+/)
+    parts.push(target)
+    if(body.length)parts.push(body.join(' '))
+  }else parts.push(text)
+  if(!await send(parts))input.value=[text,input.value].filter(Boolean).join(' ')
 }
 get('open').onsubmit=e=>submit(e,'newtitle',['issue','open'])
 const shown={}
@@ -177,7 +189,7 @@ function face(n){
   return `<div class="face" aria-hidden="true" style="background:hsl(${hue} 55% 90%);color:hsl(${hue} 55% 26%)">${esc(number?number[1].slice(-3):n.slice(0,2))}</div>`
 }
 function chat(rows){
-  return rows.map(([t,n,b])=>`<div class="post">${face(n)}<div><b>${esc(n)}</b><time title="${esc(t)}">${esc(t.slice(11,16))}</time><p>${rich(b)}</p></div></div>`).join('')
+  return rows.map(([t,n,b,meta])=>`<div class="post">${face(n)}<div><b>${esc(n)}</b><time title="${esc(t)}">${esc(t.slice(11,16))}</time><p>${rich(b)}</p>${data.pending?.[meta?.id]?.acknowledged?'<small>Acknowledged</small>':''}</div></div>`).join('')
 }
 function ago(seconds){
   const s=Math.max(0,Date.now()/1000-seconds)
@@ -233,7 +245,10 @@ get('assignment').onsubmit=async e=>{
   if(await change('assign',get('assignee').value.trim()))get('assignee').value=''
 }
 get('drop').onclick=()=>change('drop')
-get('compose').onsubmit=e=>submit(e,'message',['post'])
+get('mode').onchange=()=>{
+  get('message').placeholder={post:'@member or #issue, then your message',tell:'@member update (silent)',ask:'@member question',ack:'Request ID, e.g. m12',reply:'m12 your answer'}[get('mode').value]
+}
+get('compose').onsubmit=e=>submit(e,'message',[get('mode').value||'post'])
 function button(action,name='',label=action){
   return `<button data-action="${action}" data-name="${esc(name)}">${esc(label[0].toUpperCase()+label.slice(1))}</button>`
 }
@@ -252,6 +267,8 @@ get('content').onclick=e=>{
     view='Board'
     get('workspace').dataset.pane='Chat'
     draw()
+    get('mode').value='post'
+    get('mode').onchange()
     get('message').value='@'+name+' '
     get('message').focus()
   }else if(action==='model'||action==='provision'){
@@ -313,6 +330,11 @@ get('requests').onclick=e=>{
   if(reason!==null)send(['deny',command,reason])
 }
 function drawBoard(){
+  const count=Object.keys(data.pending||{}).length
+  if(!count)onlyPending=false
+  get('pending').hidden=!count
+  get('pending').textContent=onlyPending?'Show all messages':'Show pending requests ('+count+')'
+  get('pending').setAttribute('aria-pressed',onlyPending)
   const feed=get('feed')
   const pinned=feed.scrollHeight-feed.scrollTop-feed.clientHeight<60
   render('feed',chat(filtered())||(data.board.length?'<p class="muted">No matching messages.</p>':'<p class="muted">Issue changes, questions and handoffs will appear here.</p>'))

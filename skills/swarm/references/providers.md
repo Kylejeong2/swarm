@@ -46,7 +46,7 @@ The server is tied to one Git project at startup. Omit --workspace only when the
 
 A team name follows the same rules as a member name and becomes a directory under ~/.local/state/swarm. Set SWARM_HOME for the server to use another directory. The command line tool ignores SWARM_HOME and takes the run path instead. The path returned by swarm_create works there.
 
-The tools are swarm_models, swarm_create, swarm_add, swarm_issue, swarm_command, swarm_post, swarm_search and swarm_control. Add members, then call swarm_control with action detach to start. Use action json or board for updates and shutdown when finished. The dashboard and the waiting form of commands need the command line tool.
+The tools are swarm_models, swarm_create, swarm_add, swarm_issue, swarm_command, swarm_post, swarm_message, swarm_search and swarm_control. Add members, then call swarm_control with action detach to start. Use action json or board for updates and shutdown when finished. Use swarm_message with tell or ask and a member name, or ack or reply and the request ID. Use swarm_control with action pending for unanswered questions. The dashboard and the waiting form of commands need the command line tool.
 
 Configure MCP only for trusted coordinators. Members use the separate member client.
 
