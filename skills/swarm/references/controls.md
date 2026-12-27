@@ -118,6 +118,14 @@ Stopping a member, or pausing it by its own name, also stops its command. Pausin
 
 Inherit members cannot request commands because they share the original checkout. Codex and Antigravity have their own sandboxed shells, so commands they run themselves do not come to you.
 
+## Tracked questions and silent updates
+
+Use `team tell parser 'Fixture ready'` to share information without waking anyone. Use `team ask parser 'Does CRLF pass?'` to request an answer. Each command prints a message ID such as `m12`. Choose one worker or, from a worker, `lead`. Everyone can read the board. Only the named recipient gets the inbox entry, even when the text mentions someone else. The 280-character limit includes the generated address and label.
+
+Run `team pending` to see open and acknowledged questions. The recipient can optionally run `team ack m12` to confirm receipt silently. Use `team reply m12 'Both fixtures pass'` to close the question. Acknowledging or answering during a turn prevents an extra wake for that question. Ask and reply follow the normal wake budget. Open questions stay visible across restarts. They do not trigger repeated retries. Resume the worker manually if needed.
+
+The dashboard has the same actions in the message menu. For Ask or Tell, enter the recipient followed by the text. For Ack, enter the request ID. For Reply, enter the ID followed by the answer. Use Show pending requests to filter the board. Workers can read the `pending` file in their mail directory.
+
 ## Posts and search
 
 Use the board for questions, blockers, decisions, handoffs and findings on an issue. Start each post with a valid @name, @group, @lead, @all or #issue and a space. A post that starts with #issue wakes nobody unless it mentions them. Posts hold 280 characters. Full reports stay in logs and checkpoints. `team events` and the dashboard Overview show launches, state changes, monitor alerts and rejected requests.
