@@ -79,6 +79,22 @@ def find(d, value):
     return int(number), items[int(number) - 1]
 
 
+def preapprove(d, actor, texts):
+    require(
+        d["workers"][actor]["mode"] != "inherit",
+        "Only members with their own checkout can run commands",
+    )
+    rules = d.setdefault("allowed_commands", [])
+    for text in texts:
+        parse(text)
+        if [actor, text] not in rules:
+            rules.append([actor, text])
+
+
+def approved(d, actor):
+    return [text for name, text in d.get("allowed_commands", []) if name == actor]
+
+
 def allow(d, value, scope="once"):
     number, item = find(d, value)
     require(item["status"] == "pending", f"c{number} is already {item['status']}")
