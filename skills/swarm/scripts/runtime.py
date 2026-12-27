@@ -2,7 +2,6 @@ import contextlib
 import copy
 import json
 import os
-import re
 import shlex
 import signal
 import subprocess as sp
@@ -13,18 +12,22 @@ import commands
 import compute
 import issues
 from team import (
+    DIRECT,
     LIVE,
     SCRIPT,
     WAIT,
-    addressed,
     command,
+    direct_message,
     event,
     git,
+    listing_requests,
     locked,
     messages,
     models,
+    pending_requests,
     post,
     prepare,
+    recipients,
     render,
     roster,
     state,
@@ -47,6 +50,7 @@ def overview(d, rows):
         available = {"error": f"Check providers.json: {error}"}
     return {
         "board": render(rows),
+        "pending": listing_requests(pending_requests(rows)),
         "messages.json": json.dumps(rows),
         "status": json.dumps(roster(d)),
         "issues": issues.listing(d),
@@ -60,7 +64,7 @@ def publish(root, mail, d, rows, n, shared, sent):
     commands.share(d, root, n, mail)
     member = d["workers"][n]
     identity = {n, "all", member["group"]}
-    inbox = [r for r in rows if not identity.isdisjoint(addressed(r[2]))]
+    inbox = [r for r in rows if not identity.isdisjoint(recipients(r))]
     files = shared | {"inbox": render(inbox), "notice": member.get("notice", "")}
     for name, value in files.items():
         if sent.get(name) == value:
@@ -80,6 +84,14 @@ def process_requests(root, d, n, mail):
                 raise ValueError("Invalid request file")
             request = json.loads(path.read_text())
             json.dumps(request, ensure_ascii=False).encode()
+            if (
+                isinstance(request, list)
+                and request
+                and isinstance(request[0], str)
+                and request[0] in DIRECT
+            ):
+                outcome["message"] = direct_message(root / "board", d, n, request)["id"]
+                continue
             candidate = copy.deepcopy(d)
             if isinstance(request, list) and request[:1] == ["issue"]:
                 outcome["message"] = issues.apply(root, candidate, n, request[1:])
@@ -176,7 +188,7 @@ def launch(root, d, n):
     publish(root, mail, d, rows, n, overview(d, rows), sent)
     w["cursor"] = len(rows)
     helper = shlex.join([sys.executable, str(SCRIPT), "member", str(mail)])
-    mentions = [r for r in rows if not set(identity).isdisjoint(addressed(r[2]))]
+    mentions = [r for r in rows if not set(identity).isdisjoint(recipients(r))]
     prompt = f"""You are @{n}, reporting to @{w["parent"]}. Main chat is @lead.
 Goal: {d["goal"]}
 Assignment: {w["task"]}
@@ -188,6 +200,9 @@ Use this member client for coordination: {helper}
 Use inbox for messages to you. Search with board 'keyword' --from NAME --to NAME
 --after ID --limit 10 (filters optional). Check notice for rejected requests.
 Commands: board, inbox, issues, notice, status, models, post '@peer message', add helper-name 'read-only task',
+Use tell NAME 'info' for silent updates, ask NAME 'question' for a tracked request.
+Check pending for outstanding requests. ack mID confirms receipt silently. reply mID 'answer'
+closes a request. Only the recipient can ack or reply. Ask and reply can wake a member.
 Keep posts under 280 characters. Only address a teammate for a question, blocker,
 decision or handoff. No status dumps, logs or full reports on the board.
 model name model-id (self or direct helper on explicit request), kill helper-name.
@@ -200,7 +215,7 @@ pick means a teammate has it. Post '#ID note' for a finding others need on that 
 When asked to review, read issue-ID-rN.patch under the mail directory. It holds what changed
 since the owner's previous review request. issue-ID-rN.full.patch holds all their changes.
 Check them against the title before you approve or return. After ready, pick the next issue that fits.
-For file tools read inbox, board, issues, notice, status and models under {mail}. Send a request by writing a
+For file tools read inbox, board, pending, issues, notice, status and models under {mail}. Send a request by writing a
 new unique *.request there containing a JSON argument array such as ["post","@lead ready"]
 or ["issue","pick","7"]. Its outcome appears beside it with the extension .result.
 Check before decisions. Don't poll. Mentions can consume follow-up turns.
@@ -218,6 +233,8 @@ Follow-up:
 Members: {", ".join(d["workers"])}
 Issues:
 {issues.listing(d)[:4000] or "None yet"}
+Requests for you (check pending for all):
+{listing_requests({key: item for key, item in pending_requests(rows).items() if item["to"] == n})[:2000]}
 Recent inbox:
 {render(mentions[-8:])[-4000:]}
 """.replace("\0", "")
@@ -335,10 +352,22 @@ def finish(root, d, n, job, reason):
         w["cursor"] = len(messages(root / "board"))
 
 
+def should_wake(d, n, row, requests):
+    if len(row) == 3:
+        return not issues.handled(d, n, row[2])
+    meta = row[3]
+    return meta["kind"] == "reply" or (
+        meta["kind"] == "ask"
+        and meta["id"] in requests
+        and not requests[meta["id"]]["acknowledged"]
+    )
+
+
 def schedule(root, d, active):
     board = root / "board"
     rows = messages(board)
     now = time.time()
+    requests = pending_requests(rows)
     activity = [len(rows), len(messages(board, "events"))]
     if d.get("last_size") != activity:
         d.update(last_size=activity, progress=now)
@@ -351,15 +380,12 @@ def schedule(root, d, active):
         ):
             continue
         targets = [n] + ([w["group"]] if w["group"] else [])
-        direct = re.compile(
-            r"(?<![\w@])@(?:" + "|".join(map(re.escape, targets)) + r")(?![a-z0-9_-])"
-        )
         pending = [
             r
             for r in rows[w.get("cursor", len(rows)) :]
             if r[1] not in (n, "system", "monitor")
-            and direct.search(r[2])
-            and not issues.handled(d, n, r[2])
+            and not set(targets).isdisjoint(recipients(r))
+            and should_wake(d, n, r, requests)
         ]
         answered = w["status"] != "stopped" and commands.undelivered(d, n)
         reported = (w["status"] != "stopped" or w.get("on_call")) and w.get("reports")
