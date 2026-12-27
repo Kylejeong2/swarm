@@ -9,6 +9,116 @@ from tests.support import SCRIPTS, SwarmTest
 
 
 class RuntimeTest(SwarmTest):
+    def test_two_worker_handoff_transcript(self):
+        self.provider.write_text("""#!/usr/bin/env python3
+import json, os
+from pathlib import Path
+mail = Path(os.environ["SWARM_MAIL"])
+if os.environ["SWARM_NAME"] == "reviewer":
+    assert "m2" in (mail / "pending").read_text()
+    actions = [["ack", "m2"], ["reply", "m2", "Verified"]]
+elif os.environ["SWARM_ATTEMPT"] == "1":
+    actions = [["tell", "reviewer", "Fixture ready"], ["ask", "reviewer", "Verify?"]]
+else:
+    assert "[reply m2] Verified" in (mail / "inbox").read_text()
+    actions = [["tell", "reviewer", "Thanks"]]
+for i, action in enumerate(actions):
+    (mail / f"{i}.request").write_text(json.dumps(action))
+print("PASS")
+""")
+        self.run_dir = self.run_dir.with_name("handoff")
+        self.team("init", "review", "--provider", self.provider, "--wakes", "3")
+        self.team("add", "reviewer", "verify", "--on-call")
+        self.team("add", "author", "request verification")
+        self.team("run")
+        state = self.snapshot()
+        self.assertEqual(state["wakes"], 1)
+        self.assertEqual(self.team("pending").strip(), "")
+        self.assertEqual(
+            [(r[1], r[2]) for r in state["board"]],
+            [
+                ("author", "@reviewer [tell m1] Fixture ready"),
+                ("author", "@reviewer [ask m2] Verify?"),
+                ("reviewer", "@author [ack m2]"),
+                ("reviewer", "@author [reply m2] Verified"),
+                ("author", "@reviewer [tell m5] Thanks"),
+            ],
+        )
+
+    def test_direct_delivery_and_wake_budget(self):
+        self.provider.write_text("""#!/usr/bin/env python3
+import json, os
+from pathlib import Path
+if os.environ["SWARM_ATTEMPT"] == "2":
+    mail = Path(os.environ["SWARM_MAIL"])
+    for i, action in enumerate([["ack","m2"], ["reply","m2","Confirmed"]]):
+        (mail / f"{i}.request").write_text(json.dumps(action))
+print("PASS")
+""")
+        self.team("add", "other", "inspect")
+        self.team("add", "reader", "inspect")
+        self.team("run")
+        self.team("tell", "reader", "FYI @other")
+        self.team("run")
+        self.assertEqual(self.snapshot()["wakes"], 1)
+        self.team("ask", "reader", "Check @other")
+        self.assertIn("m2", self.team("pending"))
+        self.team("reply", "m2", "spoof", ok=False)
+        self.team("run")
+        self.assertEqual(self.team("pending").strip(), "")
+        self.assertEqual(self.snapshot()["workers"]["other"]["attempt"], 1)
+        self.assertEqual(self.team("board", "--to", "other").strip(), "")
+        replies = json.loads(self.team("board", "--to", "lead", "--json"))
+        self.assertEqual([r["message"]["kind"] for r in replies], ["ack", "reply"])
+        self.assertEqual(replies[-1]["message"]["reply_to"], "m2")
+
+    def test_request_answered_during_turn_does_not_wake_again(self):
+        self.provider.write_text("""#!/usr/bin/env python3
+import os, time
+from pathlib import Path
+mail = Path(os.environ["SWARM_MAIL"])
+if os.environ["SWARM_ATTEMPT"] == "1":
+    for _ in range(100):
+        if "m1" in (mail / "pending").read_text():
+            break
+        time.sleep(.05)
+    (mail / "answer.request").write_text('["reply","m1","Done"]')
+print("PASS")
+""")
+        self.team("add", "reader", "inspect")
+        with subprocess.Popen(
+            [sys.executable, SCRIPTS / "swarm.py", self.run_dir, "run"], cwd=self.repo
+        ) as proc:
+            for _ in range(100):
+                if (self.run_dir / "mail/reader-1/pending").exists():
+                    break
+                time.sleep(0.05)
+            self.team("ask", "reader", "Ready?")
+            self.assertEqual(proc.wait(timeout=10), 0)
+        self.assertFalse(self.team("pending").strip())
+        self.assertEqual(self.snapshot()["wakes"], 1)
+
+    def test_ack_leaves_request_open_until_reply(self):
+        self.provider.write_text("""#!/usr/bin/env python3
+import os
+from pathlib import Path
+if os.environ["SWARM_ATTEMPT"] == "1":
+    (Path(os.environ["SWARM_MAIL"]) / "a.request").write_text('["ask","lead","Proceed?"]')
+print("PASS")
+""")
+        self.team("add", "reader", "inspect")
+        self.team("run")
+        self.team("ack", "m1")
+        self.team("ack", "m1", ok=False)
+        self.team("run")
+        self.assertIn("acknowledged", self.team("pending"))
+        self.assertEqual(self.snapshot()["wakes"], 1)
+        self.team("reply", "m1", "yes")
+        self.team("reply", "m1", "again", ok=False)
+        self.team("run")
+        self.assertEqual(self.snapshot()["workers"]["reader"]["attempt"], 2)
+        self.assertFalse(self.team("pending").strip())
+
     def test_six_and_wake(self):
         for i in range(6):
             n = f"peer{i}"
@@ -178,6 +288,7 @@ print("PASS")
         self.assertEqual((a["attempt"], b["attempt"], c["attempt"]), (0, 0, 1))
 
     def test_stop_cursor_and_pause_during_shutdown(self):
+        import fcntl
         import signal
 
         script = SCRIPTS / "swarm.py"
@@ -198,14 +309,20 @@ echo PASS
                     ):
                         break
                     time.sleep(0.05)
-                os.kill(proc.pid, signal.SIGSTOP)
+                with (self.run_dir / "lock").open("a") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    os.kill(proc.pid, signal.SIGSTOP)
                 self.team("stop", "first")
                 self.team("post", "lead", "@first check after stop")
                 self.team("pause", "second")
                 self.team("shutdown")
             finally:
                 os.kill(proc.pid, signal.SIGCONT)
-                proc.wait(timeout=15)
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    raise
         self.assertEqual(self.snapshot()["workers"]["second"]["status"], "held")
         self.team("run")
         self.assertEqual(self.snapshot()["workers"]["first"]["attempt"], 2)

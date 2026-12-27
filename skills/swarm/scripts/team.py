@@ -58,8 +58,10 @@ def state(root):
         tmp.replace(path)
 
 
-def append(board, name, body, stream):
+def append(board, name, body, stream, metadata=None):
     record = [time.strftime("%Y-%m-%d %H:%M:%S"), name, body]
+    if metadata:
+        record.append(metadata)
     with locked(board / "lock"), (board / stream).open("ab+") as f:
         if f.seek(0, os.SEEK_END):
             f.seek(-1, os.SEEK_END)
@@ -111,6 +113,73 @@ def post(board, name, body, d):
     append(board, name, text, "posts")
 
 
+DIRECT = {"tell": 2, "ask": 2, "ack": 1, "reply": 2}
+
+
+def recipients(row):
+    return [row[3]["to"]] if len(row) > 3 else addressed(row[2])
+
+
+def pending_requests(rows):
+    pending = {}
+    for row in rows:
+        if len(row) == 3:
+            continue
+        meta = row[3]
+        kind = meta["kind"]
+        if kind == "ask":
+            pending[meta["id"]] = {
+                "sender": row[1],
+                "to": meta["to"],
+                "body": row[2],
+                "acknowledged": False,
+            }
+        elif kind == "ack":
+            pending[meta["reply_to"]]["acknowledged"] = True
+        elif kind == "reply":
+            pending.pop(meta["reply_to"])
+    return pending
+
+
+def listing_requests(pending):
+    return "\n".join(
+        f"{'acknowledged' if item['acknowledged'] else 'open'} @{item['sender']} {item['body']}"
+        for item in pending.values()
+    )
+
+
+def direct_message(board, d, actor, parts):
+    validate_request(parts)
+    kind, target, *args = parts
+    rows = messages(board)
+    ident = f"m{len(rows) + 1}"
+    meta = {"id": ident, "kind": kind}
+    if kind in ("reply", "ack"):
+        item = pending_requests(rows).get(target)
+        require(
+            item and item["to"] == actor, "Expected an open request addressed to you"
+        )
+        require(kind != "ack" or not item["acknowledged"], "Already acknowledged")
+        meta["reply_to"] = target
+        recipient = item["sender"]
+    else:
+        recipient = target.removeprefix("@")
+        require(recipient != actor, "Choose another recipient")
+        require(
+            recipient == "lead" or recipient in d["workers"],
+            "Expected one member or lead",
+        )
+        if kind == "ask" and recipient != "lead":
+            require(d["workers"][recipient]["status"] != "killed", "Member is retired")
+    meta["to"] = recipient
+    text = " ".join(args[0].split()) if args else ""
+    require(kind == "ack" or text, "Expected message text")
+    label = kind + " " + meta.get("reply_to", ident)
+    body = concise(f"@{recipient} [{label}] {text}")
+    append(board, actor, body, "posts", meta)
+    return meta
+
+
 def messages(board, stream="posts"):
     rows = []
     with locked(board / "lock"):
@@ -133,17 +202,21 @@ def search_options(p):
 
 def search(rows, args, inbox=None):
     matched = []
-    for i, (t, sender, body) in enumerate(rows, 1):
+    for i, row in enumerate(rows, 1):
+        t, sender, body = row[:3]
         if i <= (args.after or 0) or args.query.casefold() not in body.casefold():
             continue
         if args.sender and sender != args.sender.lstrip("@"):
             continue
-        targets = addressed(body)
+        targets = recipients(row)
         if args.recipient and args.recipient.lstrip("@") not in targets:
             continue
         if inbox and set(inbox).isdisjoint(targets):
             continue
-        matched.append({"id": i, "time": t, "sender": sender, "body": body})
+        item = {"id": i, "time": t, "sender": sender, "body": body}
+        if len(row) > 3:
+            item["message"] = row[3]
+        matched.append(item)
     page = matched[: args.limit] if args.after is not None else matched[-args.limit :]
     if args.json:
         return json.dumps(page)
@@ -151,7 +224,7 @@ def search(rows, args, inbox=None):
 
 
 def render(rows):
-    return "\n".join(f"{t} @{n} {body}" for t, n, body in rows)
+    return "\n".join(f"{t} @{n} {body}" for t, n, body, *_ in rows)
 
 
 BUILTINS = {"codex": "codex", "claude": "claude", "agy": "agy"}
@@ -545,7 +618,8 @@ def validate_request(parts):
         require(low <= len(args) - 1 <= high, "Invalid issue action or argument count")
         return
     require(
-        {"post": 1, "run": 2, "add": 2, "model": 2, "kill": 1}.get(op) == len(args),
+        {**DIRECT, "post": 1, "run": 2, "add": 2, "model": 2, "kill": 1}.get(op)
+        == len(args),
         "Invalid member operation or argument count",
     )
     if op == "post":
