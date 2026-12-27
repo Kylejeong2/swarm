@@ -129,14 +129,17 @@ def swarm_add(
     race: bool = False,
     parent: str = "lead",
     on_call: bool = False,
+    workflow: Literal["two-phase", "open"] | None = None,
 ) -> str:
-    """Queue one worker or a group. On call members start at their first mention, which suits reviewers. Set parent to a member who should lead them. For groups use n or tasks. Ownership supports {i} and {task}. No owns means review only."""
+    """Queue one worker or a group. On call members start at their first mention, which suits reviewers. Set parent to a member who should lead them. Read-only n > 1 groups discover independently then spend up to one wake each verifying together. Choose open for immediate chat. Ownership supports {i} and {task}. No owns means review only."""
     check_provider(provider)
     parts = ["--mode", mode, "--slots", slots, "--seconds", seconds, "--base", base]
     parts.append("--parent=" + parent)
     for key, value in (("provider", provider), ("model", model), ("fork", fork)):
         if value:
             parts.extend(["--" + key, value])
+    if workflow:
+        parts.extend(["--workflow", workflow])
     if race:
         parts.append("--race")
     if on_call:

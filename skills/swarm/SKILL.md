@@ -47,6 +47,10 @@ Checkout modes:
 
 --fork NAME passes a finished member's checkpoint. It cannot copy private chat history.
 
+## Review the same work independently
+
+Use `add panel 'review assignment' --n 3` for independent discovery followed by collaborative verification. Put every requirement in the assignment. Discovery hides the board and issues. Budget up to one extra wake per reviewer. Check status for reviewers awaiting verification, then compare original and final reports before accepting findings. Use `--workflow open` when the group needs issues or communication from the start. Single workers, writers, races, on-call reviewers and distinct tasks stay open.
+
 ## Run the board
 
 Issues record the work and chat explains it. Open one issue per checkable outcome, with a title a reviewer could test. Members change issues themselves, and every change posts to the chat. Name a reviewer who did not do the work. Ready saves the owner's changes as a patch for that reviewer. Approval covers that patch only, so still verify the integrated result.

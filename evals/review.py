@@ -178,24 +178,17 @@ def prepare(root, classic=False):
         subprocess.run(["git", *args], cwd=root, check=True)
 
 
-def score(root, classic=False):
-    d = json.loads((root / "state.json").read_text())
-    workers = d["workers"]
-    if not workers:
-        raise ValueError("Empty team")
-    cases = CLASSIC if classic else CASES
-    expected = {name for name, (_, _, witness) in cases.items() if witness}
-    started = [w["started"] for w in workers.values() if "started" in w]
-    ended = [w["ended"] for w in workers.values() if "ended" in w]
+def findings(root, workers, expected, discovery=False):
     claims = []
     failed = []
     for name, w in workers.items():
         if w["status"] in {"running", "queued", "stopping", "pausing"}:
             raise ValueError("Wait for completion")
-        if w["status"] != "review":
+        attempt = w.get("discovery_attempt") if discovery else w["attempt"]
+        if not attempt or (not discovery and w["status"] != "review"):
             failed.append(name)
             continue
-        path = root / "logs" / f"{name}-{w['attempt']}.out"
+        path = root / "logs" / f"{name}-{attempt}.out"
         answer = path.read_text()
         found = re.findall(r"^BUG (\w+)\b", answer, re.MULTILINE)
         if not found and not re.search(r"^PASS\b", answer, re.MULTILINE):
@@ -203,12 +196,7 @@ def score(root, classic=False):
         claims.extend(found)
     unique = set(claims)
     hits = unique & expected
-    metered = sum(w.get("metered_turns", 0) for w in workers.values())
-    turns = sum(w["attempt"] for w in workers.values())
-    posts = root / "board/posts"
     return {
-        "workers": len(workers),
-        "turns": turns,
         "failed_or_unparsed": failed,
         "hits": sorted(hits),
         "missed": sorted(expected - unique),
@@ -216,15 +204,44 @@ def score(root, classic=False):
         "recall": len(hits) / len(expected),
         "precision": len(hits) / len(unique) if unique else None,
         "duplicate_claims": len(claims) - len(unique),
+    }
+
+
+def score(root, classic=False):
+    d = json.loads((root / "state.json").read_text())
+    workers = d["workers"]
+    if not workers:
+        raise ValueError("Empty team")
+    cases = CLASSIC if classic else CASES
+    expected = {name for name, (_, _, witness) in cases.items() if witness}
+    started = [
+        w.get("first_started", w["started"]) for w in workers.values() if "started" in w
+    ]
+    ended = [w["ended"] for w in workers.values() if "ended" in w]
+    metered = sum(w.get("metered_turns", 0) for w in workers.values())
+    turns = sum(w["attempt"] for w in workers.values())
+    posts = root / "board/posts"
+    report = {
+        "workers": len(workers),
+        "turns": turns,
+        **findings(root, workers, expected),
         "messages": len(posts.read_text().splitlines()) if posts.exists() else 0,
         "wall_seconds": round(max(ended) - min(started), 2)
-        if len(started) == len(ended) == len(workers) == turns
+        if len(started) == len(ended) == len(workers)
+        and all(w["attempt"] == 1 or "first_started" in w for w in workers.values())
         else None,
         "worker_seconds": round(sum(w.get("elapsed", 0) for w in workers.values()), 2),
         "usd": sum(w.get("reported_usd", 0) for w in workers.values())
         if turns and metered == turns
         else None,
     }
+
+    if any("discovery_attempt" in w for w in workers.values()):
+        report["discovery"] = findings(root, workers, expected, discovery=True)
+        report["verification_turns"] = sum(
+            w.get("phase") == "verification" for w in workers.values()
+        )
+    return report
 
 
 if __name__ == "__main__":

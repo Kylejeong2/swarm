@@ -9,6 +9,101 @@ from tests.support import SCRIPTS, SwarmTest
 
 
 class RuntimeTest(SwarmTest):
+    def test_discovery_is_private_until_all_reports_are_ready(self):
+        self.provider.write_text("""#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+mail = Path(os.environ["SWARM_MAIL"])
+name = os.environ["SWARM_NAME"]
+prompt = sys.stdin.read()
+if os.environ["SWARM_ATTEMPT"] == "1":
+    assert "Phase: independent discovery" in prompt
+    assert "early verdict" not in prompt and "private-" not in prompt
+    for item in ["board", "inbox", "pending", "issues", "commands"]:
+        assert not (mail / item).read_text()
+    assert (mail / "messages.json").read_text() == "[]"
+    assert not list(mail.glob("*.discovery"))
+    (mail/"bad.request").write_text('["post","@all premature"]')
+    print("private-" + name)
+else:
+    assert "Phase: collaborative verification" in prompt
+    assert "early verdict" in (mail / "board").read_text()
+    for member in ["panel-1", "panel-2", "panel-3"]:
+        assert (mail / (member+".discovery")).read_text().strip()=="private-"+member
+    (mail/"good.request").write_text('["tell","lead","checked"]')
+    print("Final verdict")
+""")
+        self.run_dir = self.run_dir.with_name("phases")
+        self.team(
+            "create",
+            "review",
+            "--limit",
+            "1",
+            "--wakes",
+            "3",
+            "--provider",
+            self.provider,
+        )
+        self.team("add", "panel", "audit", "--n", "3")
+        self.team("post", "lead", "@panel early verdict")
+        self.team("run")
+        self.team("run")
+        state = self.snapshot()
+        self.assertEqual(state["wakes"], 0)
+        self.assertEqual(
+            [r[2] for r in state["board"]],
+            [
+                "@panel early verdict",
+                *[f"@lead [tell m{i}] checked" for i in range(2, 5)],
+            ],
+        )
+        for w in state["workers"].values():
+            self.assertEqual(
+                (w["status"], w["attempt"], w["discovery_attempt"]), ("review", 2, 1)
+            )
+            self.assertIn("Final verdict", w["checkpoint"])
+
+    def test_review_budget_and_manual_verification(self):
+        self.team("add", "panel", "audit", "--n", "2", "--provider", "/bin/cat")
+        self.team("run")
+        state = self.snapshot()
+        self.assertEqual(state["wakes"], 0)
+        self.assertEqual(state["workers"]["panel-1"]["attempt"], 2)
+        self.assertEqual(state["workers"]["panel-2"]["phase"], "awaiting verification")
+        self.team("resume", "panel-2")
+        self.team("run")
+        self.assertTrue((self.run_dir / "mail/panel-2-2/panel-1.discovery").exists())
+        self.assertEqual(self.snapshot()["wakes"], 0)
+
+    def test_open_groups_keep_immediate_chat(self):
+        self.team(
+            "add",
+            "panel",
+            "audit",
+            "--n",
+            "2",
+            "--workflow",
+            "open",
+            "--provider",
+            "/bin/cat",
+        )
+        self.team("post", "lead", "@panel hello")
+        self.team("run")
+        self.assertIn("@panel hello", (self.run_dir / "logs/panel-1-1.in").read_text())
+        self.assertEqual(self.snapshot()["wakes"], 1)
+        self.team(
+            "add",
+            "writers",
+            "edit",
+            "--n",
+            "2",
+            "--owns",
+            "file-{i}",
+            "--workflow",
+            "two-phase",
+            ok=False,
+        )
+
     def test_two_worker_handoff_transcript(self):
         self.provider.write_text("""#!/usr/bin/env python3
 import json, os
