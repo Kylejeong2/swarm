@@ -99,7 +99,7 @@ Members see the outcome of an issue command within a few seconds. File-only agen
 |---|---|
 | `run 'python3 -m unittest test_csv' 'check quoting'` | A member asks. The request posts to @lead and waits. |
 | `team commands` | Lists all requests. Those marked pending need an answer. |
-| `team commands --wait 300` | Waits up to 300 seconds, then lists. Returns early when a request is pending, or when no member or allowed command is active. |
+| `team commands --wait 300` | Waits up to 300 seconds, then lists. Returns early when a request is pending, or when no member or allowed command has been active for 2 seconds. In that case it also prints that the team is idle. |
 | `team allow c3` | Runs it once in the member's checkout |
 | `team allow c3 always` | Also runs the same command from the same member without asking again |
 | `team deny c3 'reason'` | Refuses it, or revokes a standing approval |
@@ -112,7 +112,7 @@ A command holds 500 characters and its reason 200. One command runs at a time pe
 
 Full output goes to logs/command-N.out. The member gets the last 20,000 characters in its mail directory. If the turn ended with BLOCKED, or ended before the result arrived, the member is woken with the result. This spends a wake. Only members in review or waiting are woken this way. Members that are stopped, held, failed, timeout, scope-error or audit-error are not. If no wakes remain, use `team wake`.
 
-`commands --wait` keeps waiting while an allowed command runs. If it returns before the member wakes to read the result, check `team status` and start the wait again.
+`commands --wait` keeps waiting while an allowed command runs and while a mention or result wakes a member. When it prints that the team is idle, another wait returns the same answer. Act first. If no automatic wakes are left, mentions start nobody, so use `team resume NAME`.
 
 Stopping a member, or pausing it by its own name, also stops its command. Pausing a group or all stops the commands of running and queued members only. A command of a member in any other status, such as waiting, keeps running, and its result does not wake the member until you resume the group. To stop that command, pause or stop the member by name.
 
