@@ -179,15 +179,19 @@ def settle(d, n, blocked):
             c["delivered"] = True
 
 
-def start(root, d, number, item):
-    path = root / "logs" / f"command-{number}.out"
+def environment():
     env = {k: os.environ[k] for k in ENVIRONMENT if k in os.environ}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
+def start(root, d, number, item):
+    path = root / "logs" / f"command-{number}.out"
     with path.open("w") as out:
         return sp.Popen(
             parse(item["command"]),
             cwd=workspace(d, root, item["worker"]),
-            env=env,
+            env=environment(),
             stdin=sp.DEVNULL,
             stdout=out,
             stderr=sp.STDOUT,

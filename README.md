@@ -85,6 +85,19 @@ You can answer requests in the dashboard. To use the commands below, open a seco
 
 [Operator controls](skills/swarm/references/controls.md) covers groups, races, team leads, budgets and recovery. [Connecting agents](skills/swarm/references/providers.md) covers the MCP server and custom providers.
 
+## Improve a score with a relay
+
+Use a relay when a command can measure the result, such as run time, bundle size or eval pass rate. One worker runs at a time. When it finishes or its time runs out, everything it wrote is deleted except the best scored version of your files. The next worker starts from that version and sees no notes, chat or report from earlier workers.
+
+```sh
+R=~/.local/state/swarm/faster-parser
+swarm "$R" relay "Make parsing faster" --keep src/parser.py \
+  --score "python3 bench.py" --min --legs 4 --seconds 900 --provider claude
+git apply "$R/best.patch"
+```
+
+Workers can change only the `--keep` files. Your project stays as it is until you apply the patch. The last line your score command prints must be a number. The command runs without asking you, with the workers' code, as your user. [Relays](skills/swarm/references/relay.md) covers scoring, limits and when not to use one.
+
 ## Before you trust it
 
 **Workers are not sandboxed by Swarm.** Worktrees keep edits apart. They do not contain a hostile process. An allowed command runs as you and can read your files. Codex and Antigravity workers have their own sandboxed shells, so commands they run there do not come to you for approval.
@@ -107,6 +120,7 @@ One dispatcher process owns each run. Workers never write shared state. They dro
 | `team.py` | State, messages, roles and file ownership |
 | `issues.py` | Issue rules and review patches |
 | `commands.py` | Command approval and execution |
+| `relay.py` | Relays and scoring |
 | `compute.py` | Optional hooks for remote compute |
 | `dashboard.py`, `dashboard.html` | The local web page |
 | `bridge.py` | MCP server |
