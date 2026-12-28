@@ -63,6 +63,34 @@ else:
             )
             self.assertIn("Final verdict", w["checkpoint"])
 
+    def test_discovery_waits_for_a_command_result(self):
+        self.provider.write_text("""#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+prompt = sys.stdin.read()
+if os.environ["SWARM_NAME"] == "panel-1" and os.environ["SWARM_ATTEMPT"] == "1":
+    mail = Path(os.environ["SWARM_MAIL"])
+    (mail / "a.request").write_text('["run","git status","check"]')
+    print("BLOCKED on git status")
+else:
+    print("PASS discovery" if "Phase: independent" in prompt else "PASS verification")
+""")
+        self.run_dir = self.run_dir.with_name("blocked")
+        self.team("init", "review", "--provider", self.provider, "--wakes", "3")
+        self.team("add", "panel", "audit", "--n", "2")
+        self.team("run")
+        phases = [w["phase"] for w in self.snapshot()["workers"].values()]
+        self.assertEqual(phases, ["discovery"] * 2)
+        self.team("allow", "c1")
+        self.team("run")
+        state = self.snapshot()
+        self.assertEqual(state["wakes"], 0)
+        attempts = [w["discovery_attempt"] for w in state["workers"].values()]
+        self.assertEqual(attempts, [2, 1])
+        for log, text in (("panel-1-2", "discovery"), ("panel-1-3", "verification")):
+            report = (self.run_dir / f"logs/{log}.out").read_text()
+            self.assertEqual(report.strip(), f"PASS {text}")
+
     def test_review_budget_and_manual_verification(self):
         self.team("add", "panel", "audit", "--n", "2", "--provider", "/bin/cat")
         self.team("run")

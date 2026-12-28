@@ -3,13 +3,22 @@
 from team import LIVE, event
 
 
+def unsettled(d, name, worker):
+    return worker["status"] in LIVE | {"queued", "held"} or (
+        worker["status"] == "waiting"
+        and any(
+            c["worker"] == name and not c["delivered"] for c in d.get("commands", [])
+        )
+    )
+
+
 def advance(root, d):
     groups = {}
     for name, worker in d["workers"].items():
         if worker.get("phase") == "discovery":
             groups.setdefault(worker["group"], {})[name] = worker
     for group, members in groups.items():
-        if any(w["status"] in LIVE | {"queued", "held"} for w in members.values()):
+        if any(unsettled(d, name, w) for name, w in members.items()):
             continue
         reports = {}
         for name, w in members.items():
