@@ -37,6 +37,12 @@ In Codex, type `$swarm` instead of `/swarm`.
 
 Idle workers exit and use no tokens. A mention wakes a worker, and every run has a fixed number of automatic wakes. When they run out, idle workers stay idle until you act.
 
+## Review independently, then compare
+
+Give the same read-only assignment to multiple reviewers with `swarm "$R" add panel "Check the importer for data loss" --n 3`. Each reviewer writes a first report before seeing peer findings. Once the group finishes, reviewers get the original reports and can challenge claims on the board. The lead can compare the original and final reports in the run's `logs` folder.
+
+**Budget one automatic wake per reviewer for verification.** Three reviewers can take six turns across both phases. With zero wakes the first reports stand until you resume reviewers individually. Use `--workflow open` for chat from the start. Writers, single workers, on-call reviewers, races and different assignments via `--tasks` already use open chat.
+
 ## Use the CLI directly
 
 The skill drives a normal command line tool. Clone the repository and link the tool. `~/.local/bin` must be on your `PATH`.
@@ -96,6 +102,7 @@ One dispatcher process owns each run. Workers never write shared state. They dro
 | File | Job |
 |---|---|
 | `swarm.py` | Command line tool |
+| `phases.py` | Opens verification and shares the original reports |
 | `runtime.py` | Starts workers, applies requests, wakes and recovers members |
 | `team.py` | State, messages, roles and file ownership |
 | `issues.py` | Issue rules and review patches |

@@ -70,6 +70,8 @@ def display(root, action):
         print(
             f"@{n:23} {w['status']:12} {w['provider']} {w['model']} x{w['slots']}  {','.join(w['owns']) or 'read only'}"
         )
+        if w.get("phase"):
+            print(f"  {w['phase']}")
         edges.add((w["parent"], n))
         if w["status"] == "failed":
             reason = (
@@ -126,6 +128,11 @@ def parser():
     add.add_argument("--base", default="HEAD")
     add.add_argument("--fork")
     add.add_argument("--parent", default="lead", help="Team lead who gets the report")
+    add.add_argument(
+        "--workflow",
+        choices=["open", "two-phase"],
+        help="Defaults to two-phase for identical read-only replicas, open otherwise",
+    )
     add.add_argument("--race", action="store_true")
     add.add_argument(
         "--on-call", action="store_true", help="Start at the first mention"
@@ -270,6 +277,11 @@ def wait_for_requests(root, seconds):
 def add_group(d, a, cursor):
     count = len(a.tasks) if a.tasks else (a.n or 1)
     require(count + len(d["workers"]) <= d["max_workers"], "Group exceeds roster")
+    replicas = (a.n or 0) > 1 and not (a.owns or a.on_call or a.race)
+    require(
+        a.workflow != "two-phase" or replicas,
+        "Two-phase review requires --n 2 or more, read-only, without --race or --on-call",
+    )
     grouped = bool(a.tasks or a.n)
     if grouped:
         check_name(a.name, d["workers"])
@@ -304,6 +316,8 @@ def add_group(d, a, cursor):
                 cursor=cursor,
             )
         )
+        if replicas and a.workflow != "open":
+            d["workers"][n]["phase"] = "discovery"
         if a.allow:
             commands.preapprove(d, n, a.allow)
             briefs.append(f"{n} may run without asking: {', '.join(a.allow)}")
