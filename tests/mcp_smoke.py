@@ -98,7 +98,14 @@ async def test():
                 },
             )
             assert conflict.isError
-            await call("add", name="demo", task="Inspect the repo", n=6, allow=["true"])
+            await call(
+                "add",
+                name="demo",
+                task="Inspect the repo",
+                n=6,
+                workflow="two-phase",
+                allow=["true"],
+            )
             await call("post", message="@demo Inspection only")
             await call("issue", action="open", title="Check the parser")
             await call("issue", action="assign", issue=1, member="lead")
@@ -142,7 +149,8 @@ async def test():
                 for _ in range(50):
                     state = json.loads(await call("control", action="json"))
                     if len(state["workers"]) == 6 and all(
-                        w["status"] == "review" for w in state["workers"].values()
+                        w["status"] == "review" and w.get("phase") == "verification"
+                        for w in state["workers"].values()
                     ):
                         break
                     await asyncio.sleep(0.25)

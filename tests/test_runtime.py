@@ -9,6 +9,131 @@ from tests.support import SCRIPTS, SwarmTest
 
 
 class RuntimeTest(SwarmTest):
+    def test_discovery_is_private_until_all_reports_are_ready(self):
+        self.provider.write_text("""#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+mail = Path(os.environ["SWARM_MAIL"])
+name = os.environ["SWARM_NAME"]
+prompt = sys.stdin.read()
+if os.environ["SWARM_ATTEMPT"] == "1":
+    assert "Phase: independent discovery" in prompt
+    assert "early verdict" not in prompt and "private-" not in prompt
+    for item in ["board", "inbox", "pending", "issues", "commands"]:
+        assert not (mail / item).read_text()
+    assert (mail / "messages.json").read_text() == "[]"
+    assert not list(mail.glob("*.discovery"))
+    (mail/"bad.request").write_text('["post","@all premature"]')
+    print("private-" + name)
+else:
+    assert "Phase: collaborative verification" in prompt
+    assert "early verdict" in (mail / "board").read_text()
+    for member in ["panel-1", "panel-2", "panel-3"]:
+        assert (mail / (member+".discovery")).read_text().strip()=="private-"+member
+    (mail/"good.request").write_text('["tell","lead","checked"]')
+    print("Final verdict")
+""")
+        self.run_dir = self.run_dir.with_name("phases")
+        self.team(
+            "create",
+            "review",
+            "--limit",
+            "1",
+            "--wakes",
+            "3",
+            "--provider",
+            self.provider,
+        )
+        self.team("add", "panel", "audit", "--n", "3")
+        self.team("post", "lead", "@panel early verdict")
+        self.team("run")
+        self.team("run")
+        state = self.snapshot()
+        self.assertEqual(state["wakes"], 0)
+        self.assertEqual(
+            [r[2] for r in state["board"]],
+            [
+                "@panel early verdict",
+                *[f"@lead [tell m{i}] checked" for i in range(2, 5)],
+            ],
+        )
+        for w in state["workers"].values():
+            self.assertEqual(
+                (w["status"], w["attempt"], w["discovery_attempt"]), ("review", 2, 1)
+            )
+            self.assertIn("Final verdict", w["checkpoint"])
+
+    def test_discovery_waits_for_a_command_result(self):
+        self.provider.write_text("""#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+prompt = sys.stdin.read()
+if os.environ["SWARM_NAME"] == "panel-1" and os.environ["SWARM_ATTEMPT"] == "1":
+    mail = Path(os.environ["SWARM_MAIL"])
+    (mail / "a.request").write_text('["run","git status","check"]')
+    print("BLOCKED on git status")
+else:
+    print("PASS discovery" if "Phase: independent" in prompt else "PASS verification")
+""")
+        self.run_dir = self.run_dir.with_name("blocked")
+        self.team("init", "review", "--provider", self.provider, "--wakes", "3")
+        self.team("add", "panel", "audit", "--n", "2")
+        self.team("run")
+        phases = [w["phase"] for w in self.snapshot()["workers"].values()]
+        self.assertEqual(phases, ["discovery"] * 2)
+        self.team("allow", "c1")
+        self.team("run")
+        state = self.snapshot()
+        self.assertEqual(state["wakes"], 0)
+        attempts = [w["discovery_attempt"] for w in state["workers"].values()]
+        self.assertEqual(attempts, [2, 1])
+        for log, text in (("panel-1-2", "discovery"), ("panel-1-3", "verification")):
+            report = (self.run_dir / f"logs/{log}.out").read_text()
+            self.assertEqual(report.strip(), f"PASS {text}")
+
+    def test_review_budget_and_manual_verification(self):
+        self.team("add", "panel", "audit", "--n", "2", "--provider", "/bin/cat")
+        self.team("run")
+        state = self.snapshot()
+        self.assertEqual(state["wakes"], 0)
+        self.assertEqual(state["workers"]["panel-1"]["attempt"], 2)
+        self.assertEqual(state["workers"]["panel-2"]["phase"], "awaiting verification")
+        self.team("resume", "panel-2")
+        self.team("run")
+        self.assertTrue((self.run_dir / "mail/panel-2-2/panel-1.discovery").exists())
+        self.assertEqual(self.snapshot()["wakes"], 0)
+
+    def test_open_groups_keep_immediate_chat(self):
+        self.team(
+            "add",
+            "panel",
+            "audit",
+            "--n",
+            "2",
+            "--workflow",
+            "open",
+            "--provider",
+            "/bin/cat",
+        )
+        self.team("post", "lead", "@panel hello")
+        self.team("run")
+        brief = (self.run_dir / "logs/panel-1-1.in").read_text()
+        self.assertIn("@panel hello", brief)
+        self.assertIn("Issues:\nNone yet", brief)
+        self.assertEqual(self.snapshot()["wakes"], 1)
+        self.team(
+            "add",
+            "writers",
+            "edit",
+            "--n",
+            "2",
+            "--owns",
+            "file-{i}",
+            "--workflow",
+            "two-phase",
+            ok=False,
+        )
+
     def test_two_worker_handoff_transcript(self):
         self.provider.write_text("""#!/usr/bin/env python3
 import json, os
@@ -434,6 +559,30 @@ echo PASS
         self.assertEqual(changed, {"board", "inbox", "messages.json", "notice"})
         self.assertIn("@agent look", (mail / "inbox").read_text())
         self.assertEqual((mail / "notice").read_text(), "Check the board")
+
+    def test_publish_hides_the_team_during_discovery(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.addCleanup(sys.path.pop, 0)
+        import runtime
+
+        self.team("add", "panel", "audit", "--n", "2", "--provider", "/bin/cat")
+        d = self.snapshot()
+        mail = self.run_dir / "mail"
+        rows, sent = [["2026-01-01 00:00:00", "lead", "@panel early verdict"]], {}
+
+        def publish():
+            shared = runtime.overview(d, rows) | {"later": "early verdict"}
+            runtime.publish(self.run_dir, mail, d, rows, "panel-1", shared, sent)
+            return {p.name: p.read_text() for p in mail.iterdir()}
+
+        files = publish()
+        self.assertNotIn("early verdict", "".join(files.values()))
+        self.assertNotIn("panel-2", "".join(files.values()))
+        d["workers"]["panel-1"]["phase"] = "verification"
+        files = publish()
+        self.assertIn("early verdict", files["board"])
+        self.assertIn("early verdict", files["inbox"])
+        self.assertIn("panel-2", files["status"])
 
     def test_nul_in_prompt_does_not_crash_launch(self):
         from unittest.mock import patch

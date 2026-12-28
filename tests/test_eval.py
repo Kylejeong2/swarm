@@ -35,6 +35,30 @@ class SwarmEvaluation(unittest.TestCase):
             self.assertEqual(len(set(original) & set(CASES)), 12)
             self.assertNotIn("quorum", original)
 
+    def test_separate_discovery_and_verification_scores(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "logs").mkdir()
+            (root / "logs/a-1.out").write_text("BUG hold\nBUG stock\n")
+            (root / "logs/a-2.out").write_text("BUG stock\nBUG pages\n")
+            worker = {
+                "status": "review",
+                "attempt": 2,
+                "first_started": 1,
+                "started": 4,
+                "ended": 7,
+                "phase": "verification",
+                "discovery_attempt": 1,
+            }
+            (root / "state.json").write_text(json.dumps({"workers": {"a": worker}}))
+            result = score(root)
+            self.assertEqual(result["discovery"]["hits"], ["stock"])
+            self.assertEqual(result["discovery"]["false_alarms"], ["hold"])
+            self.assertEqual(result["hits"], ["pages", "stock"])
+            self.assertEqual(result["false_alarms"], [])
+            self.assertEqual(result["wall_seconds"], 6)
+            self.assertEqual(result["verification_turns"], 1)
+
     def test_witnesses_and_duplicate_scoring(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -119,6 +119,15 @@ Stopping a member, or pausing it by its own name, also stops its command. Pausin
 
 Inherit members cannot request commands because they share the original checkout. Codex and Antigravity have their own sandboxed shells, so commands they run themselves do not come to you.
 
+## Two-phase review
+
+A read-only group created with `team add panel 'review the parser' --n 3` defaults to `--workflow two-phase`. Use `--workflow open` to start with full coordination. Two-phase requires at least two replicas with the same task, no ownership, no race and no on-call flag. Existing runs keep their original behavior.
+
+1. During discovery each reviewer gets its assignment and checkout. The runtime withholds the shared board, pending questions, issue and command lists, and review patches. Only command requests are accepted from discovery workers. The lead can still inspect activity. This isolates the normal prompt and mailbox for trusted workers. It does not sandbox the filesystem. Avoid sharing prior conclusions through the assignment or a forked checkpoint.
+2. Verification waits for the group's running and queued turns. A held reviewer delays the group until resumed or stopped. So does a reviewer that ended with BLOCKED and has a command that still needs an answer or a result. Its next turn is still discovery and spends a wake. Only successful reports count. If fewer than two arrive, there is no automatic verification. Failed or blocked turns need lead attention.
+3. When ready, reviewers get bounded excerpts and full original reports in `mail/NAME-TURN/*.discovery`. The board reopens. Ask reviewers to reproduce disagreements and include every supported finding in their final answer. Edit permissions stay unchanged. Assign fixes to writers.
+4. Each automatic verification uses one shared wake, allocated in roster order. Extra messages can spend additional wakes. With too few wakes, `team status` shows who is awaiting verification. Run `team resume panel-2` with the dispatcher running to verify manually. Check `team events` for the transition and `team json` for each original `discovery_attempt`. The corresponding log is `logs/NAME-ATTEMPT.out`.
+
 ## Tracked questions and silent updates
 
 Use `team tell parser 'Fixture ready'` to share information without waking anyone. Use `team ask parser 'Does CRLF pass?'` to request an answer. Each command prints a message ID such as `m12`. Choose one worker or, from a worker, `lead`. Everyone can read the board. Only the named recipient gets the inbox entry, even when the text mentions someone else. The 280-character limit includes the generated address and label.

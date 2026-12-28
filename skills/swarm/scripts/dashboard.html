@@ -122,7 +122,7 @@ function details(){
   get('person').textContent='@'+selected
   const log=w.attempt?'logs/'+selected+'-'+w.attempt:''
   get('summary').textContent=[
-    w.status+(w.exit!=null?' · exit '+w.exit:''),
+    w.status+(w.phase?' · '+w.phase:'')+(w.exit!=null?' · exit '+w.exit:''),
     w.task,w.mode+' · '+w.provider+' · '+(w.model||'default model'),
     w.owns.join(', ')||'Review only',diagnostics(w),
     log?log+'.out and '+log+'.err':'',w.checkpoint
@@ -367,7 +367,7 @@ function draw(){
     html+=`<h2>Recent activity</h2>`+chat(data.events.slice(-8).reverse())
   }else if(view==='Board')drawBoard()
   else if(view==='Team')html=graph(entries)
-  else html=entries.map(([n,w])=>`<article><div class="row"><b>@${esc(n)}</b><strong class="${esc(w.status)}">${esc(w.status)}</strong></div><p class="brief">${esc(w.task)}</p><small>${esc(w.provider)} · ${esc(w.model||'default model')} · ${w.slots} slot${w.slots===1?'':'s'} · ${w.attempt} turns · ${Math.round(w.elapsed||0)}s completed</small><p>${esc(diagnostics(w))}</p><div class="actions">${button('detail',n,'Show details')}${w.status==='killed'?'':button('message',n)+button('model',n)+(['running','queued'].includes(w.status)?button('pause',n)+button('stop',n):['pausing','stopping','orphaned'].includes(w.status)||w.lease_error?'':button('resume',n))}</div></article>`).join('')||'<p>No members yet.</p>'
+  else html=entries.map(([n,w])=>`<article><div class="row"><b>@${esc(n)}</b><strong class="${esc(w.status)}">${esc(w.status)}${w.phase?' · '+esc(w.phase):''}</strong></div><p class="brief">${esc(w.task)}</p><small>${esc(w.provider)} · ${esc(w.model||'default model')} · ${w.slots} slot${w.slots===1?'':'s'} · ${w.attempt} turns · ${Math.round(w.elapsed||0)}s completed</small><p>${esc(diagnostics(w))}</p><div class="actions">${button('detail',n,'Show details')}${w.status==='killed'?'':button('message',n)+button('model',n)+(['running','queued'].includes(w.status)?button('pause',n)+button('stop',n):['pausing','stopping','orphaned'].includes(w.status)||w.lease_error?'':button('resume',n))}</div></article>`).join('')||'<p>No members yet.</p>'
   const left=get('graph')?.scrollLeft
   render('content',html)
   if(view==='Team'){const box=get('graph');box.scrollLeft=left??(box.scrollWidth-box.clientWidth)/2}
