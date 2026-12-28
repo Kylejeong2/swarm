@@ -148,6 +148,7 @@ print("PASS")
         for name, reason in (
             ("dispatcher", "reserved"),
             ("coordinator-1", "reserved"),
+            ("patches", "reserved"),
             ("Reader", "lowercase"),
             ("reader", "already used"),
         ):
@@ -158,12 +159,11 @@ print("PASS")
                     )
                     self.assertIn(reason, error)
 
-    def test_patch_folder_name_is_reserved(self):
-        self.team("add", "patches", "inspect", "--provider", "/bin/cat", ok=False)
-
-    def test_broken_unicode_request_keeps_dispatcher_alive(self):
-        provider = self.adapter(
-            """printf '%s' '["post","@lead done \\ud83d"]' > "$SWARM_MAIL/a.draft"
+    def test_invalid_text_request_keeps_dispatcher_alive(self):
+        for name, text in (("surrogate", r"\ud83d"), ("nul", r"\u0000")):
+            with self.subTest(name=name):
+                provider = self.adapter(
+                    f"""printf '%s' '["post","@lead done {text}"]' > "$SWARM_MAIL/a.draft"
 mv "$SWARM_MAIL/a.draft" "$SWARM_MAIL/a.request"
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   [ -e "$SWARM_MAIL/a.result" ] && break
@@ -171,33 +171,16 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 echo PASS
 """
-        )
-        self.team("add", "reader", "inspect", "--provider", provider)
-        self.team("run")
-        d = self.snapshot()
-        self.assertEqual(d["workers"]["reader"]["status"], "review")
-        self.assertEqual(d["board"], [])
-        result = json.loads((self.run_dir / "mail/reader-1/a.result").read_text())
-        self.assertFalse(result["ok"])
-
-    def test_nul_request_is_rejected(self):
-        provider = self.adapter(
-            """printf '%s' '["post","@lead done \\u0000"]' > "$SWARM_MAIL/a.draft"
-mv "$SWARM_MAIL/a.draft" "$SWARM_MAIL/a.request"
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  [ -e "$SWARM_MAIL/a.result" ] && break
-  sleep 0.2
-done
-echo PASS
-"""
-        )
-        self.team("add", "reader", "inspect", "--provider", provider)
-        self.team("run")
-        d = self.snapshot()
-        self.assertEqual(d["workers"]["reader"]["status"], "review")
-        self.assertEqual(d["board"], [])
-        result = json.loads((self.run_dir / "mail/reader-1/a.result").read_text())
-        self.assertFalse(result["ok"])
+                )
+                self.team("add", name, "inspect", "--provider", provider)
+                self.team("run")
+                d = self.snapshot()
+                self.assertEqual(d["workers"][name]["status"], "review")
+                self.assertEqual(d["board"], [])
+                result = json.loads(
+                    (self.run_dir / f"mail/{name}-1/a.result").read_text()
+                )
+                self.assertFalse(result["ok"])
 
     def test_undecodable_argument_is_rejected(self):
         for args in (

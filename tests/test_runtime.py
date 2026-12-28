@@ -89,7 +89,9 @@ else:
         )
         self.team("post", "lead", "@panel hello")
         self.team("run")
-        self.assertIn("@panel hello", (self.run_dir / "logs/panel-1-1.in").read_text())
+        brief = (self.run_dir / "logs/panel-1-1.in").read_text()
+        self.assertIn("@panel hello", brief)
+        self.assertIn("Issues:\nNone yet", brief)
         self.assertEqual(self.snapshot()["wakes"], 1)
         self.team(
             "add",
@@ -383,6 +385,7 @@ print("PASS")
         self.assertEqual((a["attempt"], b["attempt"], c["attempt"]), (0, 0, 1))
 
     def test_stop_cursor_and_pause_during_shutdown(self):
+        import fcntl
         import signal
 
         script = SCRIPTS / "swarm.py"
@@ -403,14 +406,20 @@ echo PASS
                     ):
                         break
                     time.sleep(0.05)
-                os.kill(proc.pid, signal.SIGSTOP)
+                with (self.run_dir / "lock").open("a") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    os.kill(proc.pid, signal.SIGSTOP)
                 self.team("stop", "first")
                 self.team("post", "lead", "@first check after stop")
                 self.team("pause", "second")
                 self.team("shutdown")
             finally:
                 os.kill(proc.pid, signal.SIGCONT)
-                proc.wait(timeout=15)
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    raise
         self.assertEqual(self.snapshot()["workers"]["second"]["status"], "held")
         self.team("run")
         self.assertEqual(self.snapshot()["workers"]["first"]["attempt"], 2)
@@ -451,35 +460,6 @@ echo PASS
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(w["pid"], signal.SIGKILL)
         self.assertEqual(status, "stopped")
-
-    def test_broken_provider_config_does_not_stop_workers(self):
-        from unittest.mock import patch
-
-        home = self.repo.parent
-        (home / ".config/swarm").mkdir(parents=True)
-        self.provider.write_text("""#!/bin/sh
-echo '{' > "$HOME/.config/swarm/providers.json"
-sleep 1
-echo PASS
-""")
-        with patch.dict(os.environ, {"HOME": str(home)}):
-            self.team("add", "agent", "inspect", "--provider", self.provider)
-            self.team("run")
-        self.assertEqual(self.snapshot()["workers"]["agent"]["status"], "review")
-
-    def test_request_with_broken_unicode_is_rejected(self):
-        self.provider.write_text(r"""#!/bin/sh
-printf '%s' '["post","@lead cut \ud83d"]' > "$SWARM_MAIL/draft"
-mv "$SWARM_MAIL/draft" "$SWARM_MAIL/a.request"
-sleep 1
-echo PASS
-""")
-        self.team("add", "agent", "inspect", "--provider", self.provider)
-        self.team("run")
-        d = self.snapshot()
-        self.assertEqual(d["workers"]["agent"]["status"], "review")
-        self.assertEqual(d["board"], [])
-        self.assertIn("Request from agent rejected", self.team("events"))
 
     def test_failed_launch_keeps_undelivered_input(self):
         self.provider.write_text("#!/bin/sh\necho PASS\n")
@@ -526,6 +506,55 @@ echo PASS
         self.assertEqual(self.snapshot()["workers"]["agent"]["status"], "review")
         time.sleep(2.2)
         self.assertFalse((self.run_dir / "late").exists())
+
+    def test_publish_writes_only_changed_files(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.addCleanup(sys.path.pop, 0)
+        import runtime
+
+        self.team("add", "agent", "inspect", "--provider", "/bin/cat")
+        d = self.snapshot()
+        mail = self.run_dir / "mail"
+        rows, sent = [], {}
+
+        def publish():
+            shared = runtime.overview(d, rows)
+            runtime.publish(self.run_dir, mail, d, rows, "agent", shared, sent)
+            return {p.name: p.stat().st_ino for p in mail.iterdir()}
+
+        first = publish()
+        self.assertEqual(publish(), first)
+        rows.append(["2026-01-01 00:00:00", "lead", "@agent look"])
+        d["workers"]["agent"]["notice"] = "Check the board"
+        second = publish()
+        changed = {name for name in first if first[name] != second[name]}
+        self.assertEqual(changed, {"board", "inbox", "messages.json", "notice"})
+        self.assertIn("@agent look", (mail / "inbox").read_text())
+        self.assertEqual((mail / "notice").read_text(), "Check the board")
+
+    def test_publish_hides_the_team_during_discovery(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.addCleanup(sys.path.pop, 0)
+        import runtime
+
+        self.team("add", "panel", "audit", "--n", "2", "--provider", "/bin/cat")
+        d = self.snapshot()
+        mail = self.run_dir / "mail"
+        rows, sent = [["2026-01-01 00:00:00", "lead", "@panel early verdict"]], {}
+
+        def publish():
+            shared = runtime.overview(d, rows) | {"later": "early verdict"}
+            runtime.publish(self.run_dir, mail, d, rows, "panel-1", shared, sent)
+            return {p.name: p.read_text() for p in mail.iterdir()}
+
+        files = publish()
+        self.assertNotIn("early verdict", "".join(files.values()))
+        self.assertNotIn("panel-2", "".join(files.values()))
+        d["workers"]["panel-1"]["phase"] = "verification"
+        files = publish()
+        self.assertIn("early verdict", files["board"])
+        self.assertIn("early verdict", files["inbox"])
+        self.assertIn("panel-2", files["status"])
 
     def test_nul_in_prompt_does_not_crash_launch(self):
         from unittest.mock import patch

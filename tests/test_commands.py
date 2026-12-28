@@ -8,7 +8,7 @@ from tests.support import SCRIPTS, SwarmTest
 
 
 class CommandsTest(SwarmTest):
-    def command_worker(self, command, wakes="4"):
+    def command_worker(self, command, *options, wakes="4"):
         self.provider.write_text(f"""#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -22,8 +22,32 @@ else:
 """)
         self.run_dir = self.run_dir.with_name("commands")
         self.team("init", "test", "--provider", self.provider, "--wakes", wakes)
-        self.team("add", "maker", "build", "--owns", "made")
+        self.team("add", "maker", "build", "--owns", "made", *options)
         self.team("run")
+
+    def test_preapproved_command_runs_without_asking(self):
+        self.command_worker("touch made", "--allow", "touch made")
+        d = self.snapshot()
+        self.assertEqual(d["commands"][0]["status"], "passed")
+        self.assertEqual(d["board"], [])
+        self.assertEqual(d["workers"]["maker"]["status"], "review")
+        brief = (self.run_dir / "logs/maker-1.in").read_text()
+        self.assertIn("run without asking:\ntouch made", brief)
+        self.team("deny", "c1")
+        self.assertEqual(self.snapshot()["allowed_commands"], [])
+
+    def test_preapproval_covers_one_exact_command(self):
+        self.command_worker("touch made", "--allow", "touch other")
+        self.assertEqual(self.snapshot()["commands"][0]["status"], "pending")
+
+    def test_preapproval_rejections(self):
+        for options in (
+            ("--allow", "true && touch made"),
+            ("--mode", "inherit", "--allow", "true"),
+        ):
+            with self.subTest(options=options):
+                self.team("add", "maker", "build", *options, ok=False)
+        self.assertEqual(self.snapshot()["workers"], {})
 
     def test_command_needs_approval(self):
         self.command_worker("sh -c 'echo $SWARM_RUN$SECRET_TOKEN-ran > made; cat made'")
@@ -55,6 +79,29 @@ else:
         start = time.monotonic()
         self.team("commands", "--wait", "1")
         self.assertGreater(time.monotonic() - start, 0.9)
+
+    def test_wait_reports_an_idle_team(self):
+        self.team("add", "agent", "inspect", "--provider", "/bin/cat")
+        self.team("run")
+        self.assertNotIn("wakes left", self.team("commands", "--wait", "5"))
+        self.team("post", "lead", "@agent check again")
+        self.team("run")
+        output = self.team("commands", "--wait", "5")
+        self.assertIn("The team is idle", output)
+        self.assertIn("No automatic wakes left", output)
+
+    def test_short_wait_does_not_report_an_unsettled_team(self):
+        self.team("add", "agent", "inspect", "--provider", "/bin/cat")
+        self.team("run")
+        self.assertNotIn("The team is idle", self.team("commands", "--wait", "1"))
+
+    def test_wait_covers_a_member_that_a_mention_wakes(self):
+        self.team("add", "agent", "inspect", "--provider", "/bin/cat", "--on-call")
+        self.team("detach")
+        self.addCleanup(self.team, "shutdown")
+        self.team("post", "lead", "@agent look at this")
+        self.team("commands", "--wait", "15")
+        self.assertEqual(self.snapshot()["workers"]["agent"]["status"], "review")
 
     def test_command_denial_reaches_member(self):
         self.command_worker("touch made")
