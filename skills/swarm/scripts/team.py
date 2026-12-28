@@ -618,7 +618,15 @@ def validate_request(parts):
         require(low <= len(args) - 1 <= high, "Invalid issue action or argument count")
         return
     require(
-        {**DIRECT, "post": 1, "run": 2, "add": 2, "model": 2, "kill": 1}.get(op)
+        {
+            **DIRECT,
+            "post": 1,
+            "run": 2,
+            "add": 2,
+            "model": 2,
+            "kill": 1,
+            "score": 0,
+        }.get(op)
         == len(args),
         "Invalid member operation or argument count",
     )

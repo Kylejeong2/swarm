@@ -13,6 +13,7 @@ from pathlib import Path
 import commands
 import compute
 import issues
+import relay
 from runtime import alive, detach, dispatch, recover, worker_env
 from team import (
     DIRECT,
@@ -144,6 +145,23 @@ def parser():
         item.add_argument("--model")
         item.add_argument("--seconds", type=positive)
         item.add_argument("--slots", type=positive)
+    baton = sub.add_parser(
+        "relay", help="Improve a score with one fresh worker at a time"
+    )
+    baton.add_argument("goal")
+    baton.add_argument("--keep", nargs="+", required=True, help="Files workers improve")
+    baton.add_argument(
+        "--score", required=True, help="Command that prints the score last"
+    )
+    way = baton.add_mutually_exclusive_group(required=True)
+    way.add_argument("--min", action="store_true", help="Lower scores are better")
+    way.add_argument("--max", action="store_true", help="Higher scores are better")
+    baton.add_argument("--legs", type=positive, default=4)
+    baton.add_argument("--seconds", type=positive, default=900, help="Limit per worker")
+    baton.add_argument("--score-seconds", type=positive, default=120)
+    baton.add_argument("--repo", default=".")
+    baton.add_argument("--provider", help="Defaults to the orchestrator provider")
+    baton.add_argument("--model", default="")
     issue = sub.add_parser("issue")
     issue.add_argument("verb", choices=ISSUE_ARGUMENTS)
     issue.add_argument("arguments", nargs="+")
@@ -392,15 +410,15 @@ def change(root, d, a):
     return [result]
 
 
-def await_outcome(result):
-    for _ in range(150):
+def await_outcome(result, seconds=15):
+    for _ in range(seconds * 10):
         if result.exists():
             outcome = json.loads(result.read_text())
             require(outcome["ok"], outcome.get("message"))
             print(outcome["message"])
             return
         time.sleep(0.1)
-    raise SystemExit("No answer yet. Check issues before continuing.")
+    raise SystemExit(f"No answer yet. Check {result} before continuing.")
 
 
 def member(mail, parts):
@@ -421,6 +439,8 @@ def member(mail, parts):
     elif parts[0] in ("status", "models", "notice", "issues", "commands", "pending"):
         require(len(parts) == 1, "Unexpected member arguments")
         print((mail / parts[0]).read_text())
+    elif parts[0] == "score":
+        await_outcome(queue(mail, parts), int(os.getenv("SWARM_TIMEOUT", "900")))
     elif parts[0] in ("issue", "run", *DIRECT):
         await_outcome(queue(mail, parts))
     else:
@@ -457,6 +477,11 @@ def main():
     op = a.action
     if op in ("init", "create"):
         return create(root, a)
+    if op == "relay":
+        return relay.relay(root, a)
+    if (root / "relay.json").exists():
+        require(op in ("status", "json"), "A relay supports only status and json")
+        return relay.display(root, op)
     path = root / "state.json"
     require(path.exists(), "Unknown swarm run")
     try:

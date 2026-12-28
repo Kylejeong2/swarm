@@ -47,6 +47,16 @@ Checkout modes:
 
 --fork NAME passes a finished member's checkpoint. It cannot copy private chat history.
 
+## Relay for a measurable score
+
+When the user wants one number improved and a command can measure it, offer a relay instead of a team. Workers run one at a time and each starts fresh from the best files so far. Read [relays](references/relay.md) before you start one. Do not use it for ordinary features, for work without a score or when setup is slow.
+
+```sh
+python3 "$S" "$R" relay "Make parsing faster" --keep src/parser.py --score "python3 bench.py" --min --legs 4 --seconds 900
+```
+
+Run it in a background shell. It needs a new R and no create or detach. The score command runs worker code as the user without asking, so get the user's agreement to the command first. When it ends, review best.patch and run the project's own tests before you apply it.
+
 ## Run the board
 
 Issues record the work and chat explains it. Open one issue per checkable outcome, with a title a reviewer could test. Members change issues themselves, and every change posts to the chat. Name a reviewer who did not do the work. Ready saves the owner's changes as a patch for that reviewer. Approval covers that patch only, so still verify the integrated result.
