@@ -87,14 +87,17 @@ You can answer requests in the dashboard. To use the commands below, open a seco
 
 ## Improve a score with a relay
 
-Use a relay when a command can measure the result, such as run time, bundle size or eval pass rate. One worker runs at a time. When it finishes or its time runs out, everything it wrote is deleted except the best scored version of your files. The next worker starts from that version and sees no notes, chat or report from earlier workers.
+Use a relay when a command can measure the result, such as run time, bundle size or eval pass rate. When a worker finishes, gets stuck or runs out of time, everything it wrote is deleted except the best scored version of your files. The next worker starts from that version and sees no notes, chat or report from earlier workers.
 
 ```sh
 R=~/.local/state/swarm/faster-parser
 swarm "$R" relay "Make parsing faster" --keep src/parser.py \
-  --score "python3 bench.py" --min --legs 4 --seconds 900 --provider claude
+  --score "python3 bench.py" --min --legs 8 --seconds 3600 \
+  --budget-usd 40 --provider claude
 git apply "$R/best.patch"
 ```
+
+A separate model call checks whether a worker is stuck, and later workers get a target score. `--parallel 4` runs four workers that share only the best files. Budgets need Claude Code.
 
 Workers can change only the `--keep` files. Your project stays as it is until you apply the patch. The last line your score command prints must be a number. The command runs without asking you, with the workers' code, as your user. [Relays](skills/swarm/references/relay.md) covers scoring, limits and when not to use one.
 
@@ -121,6 +124,7 @@ One dispatcher process owns each run. Workers never write shared state. They dro
 | `issues.py` | Issue rules and review patches |
 | `commands.py` | Command approval and execution |
 | `relay.py` | Relays and scoring |
+| `agents.py` | Follows relay workers and their cost |
 | `compute.py` | Optional hooks for remote compute |
 | `dashboard.py`, `dashboard.html` | The local web page |
 | `bridge.py` | MCP server |

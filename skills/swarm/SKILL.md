@@ -53,13 +53,13 @@ Use `add panel 'review assignment' --n 3` for independent discovery followed by 
 
 ## Relay for a measurable score
 
-When the user wants one number improved and a command can measure it, offer a relay instead of a team. Workers run one at a time and each starts fresh from the best files so far. Read [relays](references/relay.md) before you start one. Do not use it for ordinary features, for work without a score or when setup is slow.
+When the user wants one number improved and a command can measure it, offer a relay instead of a team. Each worker starts fresh from the best files so far, and stuck ones are replaced. Read [relays](references/relay.md) before you start one. Do not use it for ordinary features, for work without a score or when setup is slow.
 
 ```sh
-python3 "$S" "$R" relay "Make parsing faster" --keep src/parser.py --score "python3 bench.py" --min --legs 4 --seconds 900
+python3 "$S" "$R" relay "Make parsing faster" --keep src/parser.py --score "python3 bench.py" --min --legs 8 --seconds 3600 --budget-usd 40
 ```
 
-Run it in a background shell. It needs a new R and no create or detach. The score command runs worker code as the user without asking, so get the user's agreement to the command first. When it ends, review best.patch and run the project's own tests before you apply it.
+Run it in a background shell. It needs a new R and no create or detach. The score command runs worker code as the user without asking, so get the user's agreement to the command first. Agree on the budget too. Only Claude Code can enforce --budget-usd, so for other providers agree on --legs and --seconds and leave it out. Add --parallel only when the user wants more speed for more cost. When it ends, review best.patch and run the project's own tests before you apply it.
 
 ## Run the board
 

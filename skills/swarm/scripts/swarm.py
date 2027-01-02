@@ -152,9 +152,7 @@ def parser():
         item.add_argument("--model")
         item.add_argument("--seconds", type=positive)
         item.add_argument("--slots", type=positive)
-    baton = sub.add_parser(
-        "relay", help="Improve a score with one fresh worker at a time"
-    )
+    baton = sub.add_parser("relay", help="Improve a score with fresh workers")
     baton.add_argument("goal")
     baton.add_argument("--keep", nargs="+", required=True, help="Files workers improve")
     baton.add_argument(
@@ -163,7 +161,15 @@ def parser():
     way = baton.add_mutually_exclusive_group(required=True)
     way.add_argument("--min", action="store_true", help="Lower scores are better")
     way.add_argument("--max", action="store_true", help="Higher scores are better")
-    baton.add_argument("--legs", type=positive, default=4)
+    baton.add_argument("--parallel", type=positive, default=1, help="Workers at once")
+    baton.add_argument(
+        "--legs", type=positive, help="Workers in total, by default 4 per parallel one"
+    )
+    baton.add_argument("--budget-usd", type=float, help="Cost limit for Claude Code")
+    baton.add_argument(
+        "--check-seconds", type=int, default=300, help="Stuck check interval, 0 for off"
+    )
+    baton.add_argument("--no-targets", action="store_true")
     baton.add_argument("--seconds", type=positive, default=900, help="Limit per worker")
     baton.add_argument("--score-seconds", type=positive, default=120)
     baton.add_argument("--repo", default=".")
