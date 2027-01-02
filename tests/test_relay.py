@@ -5,6 +5,8 @@ import subprocess
 import sys
 import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from tests.support import SCRIPTS, SwarmTest
 
@@ -13,13 +15,51 @@ import json, os, sys, time
 from pathlib import Path
 brief = sys.stdin.read()
 mail = Path(os.environ["SWARM_MAIL"])
-leg = int(os.environ["SWARM_NAME"].split("-")[1])
+leg = int(os.environ["SWARM_NAME"].split("-")[-1] if "-" in os.environ["SWARM_NAME"] else 0)
 value = Path("src/value.txt")
 def score(name):
     (mail / f"{name}.request").write_text('["score"]')
     while not (mail / f"{name}.result").exists():
         time.sleep(.02)
     return json.loads((mail / f"{name}.result").read_text())
+"""
+
+CLAUDE = """#!/usr/bin/env python3
+import json, os, signal, sys, time
+from pathlib import Path
+args = sys.argv[1:]
+cap = args[args.index("--max-budget-usd") + 1] if "--max-budget-usd" in args else None
+log = Path(os.environ["FAKE_LOG"])
+def record(**entry):
+    with log.open("a") as f:
+        f.write(json.dumps(entry | {"name": os.environ["SWARM_NAME"], "cap": cap}) + "\\n")
+def emit(**entry):
+    print(json.dumps(entry), flush=True)
+def result(cost, **more):
+    emit(type="result", is_error=False, subtype="success", total_cost_usd=cost, **more)
+if "--input-format" not in args:
+    prompt = sys.stdin.read()
+    record(prompt=prompt, tools=args[args.index("--tools") + 1])
+    result(0.01, result="Sure: " + os.environ["FAKE_" + os.environ["SWARM_NAME"].upper()])
+    sys.exit()
+def interrupted(*_):
+    result(2.0)
+    sys.exit(1)
+signal.signal(signal.SIGINT, interrupted)
+def steps(count):
+    for i in range(count):
+        emit(type="assistant", message={"content": [
+            {"type": "text", "text": f"idea {i}"},
+            {"type": "tool_use", "name": "Edit", "input": {"file_path": "v", "new_string": f"code {i}"}},
+        ]})
+value = Path("src/value.txt")
+turn = 0
+for line in sys.stdin:
+    turn += 1
+    text = json.loads(line)["message"]["content"]
+    record(prompt=text, turn=turn, start=value.read_text().strip())
+    BODY
+    result(float(turn))
 """
 
 
@@ -214,6 +254,160 @@ time.sleep(30)
         self.assertEqual((d["status"], d["best"]), ("stopped", 60))
         self.assertEqual(d["legs"][0]["status"], "stopped")
         self.assertTrue((self.run_dir / "best.patch").exists())
+
+    def claude(self, body, *options, target='{"target": 1}', check="{}", ok=True):
+        """Run a relay with a stand-in claude that speaks its JSON format."""
+        folder = self.repo.parent / "bin"
+        folder.mkdir()
+        script = CLAUDE.replace("BODY", body.strip().replace("\n", "\n    "))
+        (folder / "claude").write_text(script)
+        (folder / "claude").chmod(0o700)
+        log = self.repo.parent / "calls"
+        values = {
+            "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_LOG": str(log),
+            "FAKE_TARGET": target,
+            "FAKE_CHECK": check,
+        }
+        with patch.dict(os.environ, values):
+            arguments = [
+                "claude" if a == self.provider else a for a in self.arguments(*options)
+            ]
+            self.output = self.team(*arguments, ok=ok)
+        return [json.loads(line) for line in log.read_text().splitlines()]
+
+    def test_cost_is_added_up_and_shared_under_a_budget(self):
+        calls = self.claude(
+            "value.write_text(str(int(value.read_text()) - 1))",
+            *("--legs", "2", "--budget-usd", "10", "--check-seconds", "0"),
+        )
+        d = json.loads(self.team("json"))
+        self.assertEqual([leg["cost"] for leg in d["legs"]], [1.0, 1.01])
+        caps = [c["cap"] for c in calls if c["name"].startswith("leg")]
+        self.assertEqual(caps, ["10.0000", "8.9900"])
+        self.assertIn("Reported cost $2.01 of $10.00", self.output)
+        self.assertIn("$1.01", self.team("status"))
+
+    def test_budget_ends_the_relay(self):
+        self.claude("", "--legs", "9", "--budget-usd", "3.2", "--no-targets")
+        d = json.loads(self.team("json"))
+        self.assertEqual(len(d["legs"]), 3)
+        self.assertEqual(d["status"], "done")
+
+    def test_unreported_cost_counts_as_the_full_share(self):
+        self.claude(
+            "os._exit(0)", "--legs", "5", "--budget-usd", "8", "--parallel", "2"
+        )
+        d = json.loads(self.team("json"))
+        self.assertEqual(len(d["legs"]), 2)
+        self.assertIn("2 workers did not report theirs", self.output)
+
+    def test_budget_needs_a_provider_that_enforces_it(self):
+        self.relay("", "--budget-usd", "5", ok=False)
+        self.assertFalse(self.run_dir.exists())
+
+    def test_targets_start_after_the_first_worker(self):
+        calls = self.claude(
+            "value.write_text(str(int(value.read_text()) - 1))",
+            *("--legs", "2", "--check-seconds", "0"),
+            target='{"target": 77}',
+        )
+        d = json.loads(self.team("json"))
+        self.assertEqual([leg["target"] for leg in d["legs"]], [None, 77])
+        asked = next(c for c in calls if c["name"] == "target")
+        self.assertIn("100, 99", asked["prompt"])
+        self.assertEqual(asked["tools"], "")
+        briefs = [c["prompt"] for c in calls if c["name"].startswith("leg")]
+        self.assertNotIn("Aim for", briefs[0])
+        self.assertIn("Aim for a score below 77", briefs[1])
+
+    def test_useless_target_falls_back_to_a_step(self):
+        self.claude(
+            "", *("--legs", "2", "--check-seconds", "0"), target='{"target": 200}'
+        )
+        d = json.loads(self.team("json"))
+        self.assertEqual(d["legs"][1]["target"], 98)
+
+    def test_stuck_worker_is_replaced_and_reports_its_cost(self):
+        calls = self.claude(
+            """
+value.write_text("90")
+steps(9)
+time.sleep(30)
+""",
+            *("--legs", "1", "--check-seconds", "1"),
+            check='{"decision": "RESET", "certainty": 90, "reason": "only tuning"}',
+        )
+        leg = json.loads(self.team("json"))["legs"][0]
+        self.assertEqual((leg["status"], leg["end"], leg["cost"]), ("stuck", 90, 2.01))
+        self.assertIn("only tuning", self.team("status"))
+        check = next(c for c in calls if c["name"] == "check")
+        self.assertIn("edit: Edit v code 8", check["prompt"])
+
+    def test_unsure_check_keeps_the_worker(self):
+        for name, check in (
+            ("unsure", '{"decision": "RESET", "certainty": 79}'),
+            ("broken", "no answer"),
+        ):
+            with self.subTest(name=name):
+                relay = self.fake_check(check)
+                self.assertFalse(relay.stuck())
+
+    def fake_check(self, reply):
+        sys.path.insert(0, str(SCRIPTS))
+        self.addCleanup(sys.path.remove, str(SCRIPTS))
+        from agents import find_json
+        from relay import Leg
+
+        leg = Leg.__new__(Leg)
+        leg.d = {"goal": "g", "direction": "min", "check_seconds": 1}
+        leg.leg = {"start": 1.0, "scores": [None, 2.0]}
+        leg.began = time.monotonic()
+        leg.session = SimpleNamespace(steps=[(0.0, "edit", "x")] * 30)
+        leg.question = lambda role, prompt, key: find_json(reply, key)
+        return leg
+
+    def test_worker_that_stops_early_is_told_to_go_on(self):
+        calls = self.claude(
+            """
+if turn < 3:
+    value.write_text(str(100 - turn))
+    steps(1)
+""",
+            "--legs",
+            "1",
+        )
+        leg = json.loads(self.team("json"))["legs"][0]
+        self.assertEqual(
+            (leg["status"], leg["scores"], leg["cost"]), ("done", [99, 98], 3.0)
+        )
+        self.assertIn("Keep working", calls[1]["prompt"])
+
+    def test_parallel_workers_share_only_the_best_files(self):
+        self.provider.write_text(
+            HEADER
+            + """
+if "target" in os.environ["SWARM_NAME"]:
+    sys.exit()
+together = mail.parent.parent / f"here-{leg}"
+together.touch()
+if leg < 3:
+    while len(list(together.parent.glob("here-*"))) < 2:
+        time.sleep(.02)
+if leg == 1:
+    while not (together.parent / "here-3").exists():
+        time.sleep(.02)
+else:
+    value.write_text(str(int(value.read_text()) - 10))
+    message = score("a")["message"]
+    assert "New best, was" in message, message
+"""
+        )
+        self.team(*self.arguments("--parallel", "2", "--legs", "3"))
+        d = json.loads(self.team("json"))
+        self.assertEqual([leg["status"] for leg in d["legs"]], ["done"] * 3)
+        self.assertEqual([leg["start"] for leg in d["legs"]], [100, 100, 90])
+        self.assertEqual(d["best"], 80)
 
 
 if __name__ == "__main__":
